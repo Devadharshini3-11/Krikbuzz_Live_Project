@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Match Centre – Krikbuzz Live</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/pages.css">
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <main class="container dashboard-main">
+    <!-- Live Broadcast Scoreboard Masthead -->
+    <section class="card scoreboard-hero" aria-label="Live Cricket Scoreboard">
+      <div class="scoreboard-top">
+        <div class="scoreboard-meta">
+          <span class="badge badge-live" id="match-status-badge"><span class="live-dot"></span> LIVE</span>
+          <strong class="match-title-text" id="match-title">Loading match...</strong>
+          <span class="venue-meta" id="match-venue"></span>
+        </div>
+        <div class="scoreboard-meta">
+          <span class="badge badge-info" id="ws-status-badge">Connecting</span>
+          <span class="mono text-muted" id="ws-seq-label">seq #0</span>
+        </div>
+      </div>
+
+      <div id="match-result-banner" class="alert alert-info hidden" style="margin:0.85rem 1.2rem 0;"></div>
+
+      <div class="scoreboard-grid">
+        <!-- Main Score & Team Identity -->
+        <div class="sb-main-col">
+          <div class="teams-bar">
+            <div class="matchup-lockup">
+              <div class="team-chip team-chip-batting">
+                <div id="sb-batting-crest"></div>
+                <div class="team-name-stack">
+                  <span class="team-role-tag">Batting</span>
+                  <span class="team-name-main" id="sb-batting-team">Batting Team</span>
+                </div>
+              </div>
+              <span class="matchup-vs" aria-hidden="true">VS</span>
+              <div class="team-chip team-chip-bowling">
+                <div id="sb-bowling-crest"></div>
+                <div class="team-name-stack">
+                  <span class="team-role-tag">Bowling</span>
+                  <span class="team-name-sub" id="sb-bowling-team">Bowling Team</span>
+                </div>
+              </div>
+            </div>
+            <span class="badge badge-warn" id="sb-innings-badge">1st Innings</span>
+          </div>
+
+          <div class="score-figure-row">
+            <div class="score-figure mono" id="sb-score">0/0</div>
+            <div class="score-overs mono" id="sb-overs">(0.0 / 5 ov)</div>
+          </div>
+
+          <!-- Dynamic Innings Overs Progress Track -->
+          <div class="innings-progress-wrap" aria-hidden="true">
+            <div class="innings-progress-track">
+              <div class="innings-progress-fill" id="innings-progress-fill" style="width:0%;"></div>
+            </div>
+            <div class="innings-progress-meta mono">
+              <span>0.0 ov</span>
+              <span id="innings-progress-label">0% completed</span>
+              <span id="innings-progress-limit">5 ov</span>
+            </div>
+          </div>
+
+          <div id="sb-chase" class="chase-bar hidden"></div>
+
+          <div class="sb-metrics" aria-label="Scoreboard key metrics">
+            <div class="sb-metric">
+              <div class="sb-metric-label">Run Rate</div>
+              <div class="sb-metric-value mono" id="sb-rr">0.00</div>
+            </div>
+            <div class="sb-metric">
+              <div class="sb-metric-label">Extras</div>
+              <div class="sb-metric-value mono" id="sb-extras">0</div>
+            </div>
+            <div class="sb-metric">
+              <div class="sb-metric-label">4s / 6s</div>
+              <div class="sb-metric-value mono" id="sb-boundaries">0 / 0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Current Over & Recent Deliveries Strip -->
+        <div class="over-strip-box">
+          <svg class="pitch-watermark" viewBox="0 0 120 220" aria-hidden="true">
+            <rect x="34" y="16" width="52" height="188" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="20" y1="38" x2="100" y2="38" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="20" y1="182" x2="100" y2="182" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="52" y1="30" x2="68" y2="30" stroke="currentColor" stroke-width="2"/>
+            <line x1="52" y1="190" x2="68" y2="190" stroke="currentColor" stroke-width="2"/>
+          </svg>
+
+          <div class="over-strip-section">
+            <div class="over-strip-label">
+              <span id="current-over-title">This Over</span>
+              <span class="over-strip-runs mono" id="current-over-runs">0 runs</span>
+            </div>
+            <div class="balls-row" id="current-over-balls">
+              <span class="text-muted" style="font-size:0.8rem;">Waiting for deliveries...</span>
+            </div>
+          </div>
+
+          <div class="over-strip-section strip-divider">
+            <div class="over-strip-label">
+              <span>Recent Deliveries</span>
+            </div>
+            <div class="balls-row" id="recent-balls-strip"></div>
+          </div>
+
+          <div class="ball-legend over-strip-section" aria-label="Delivery color key">
+            <span class="legend-item"><span class="legend-swatch legend-dot"></span>Dot</span>
+            <span class="legend-item"><span class="legend-swatch legend-run"></span>Runs</span>
+            <span class="legend-item"><span class="legend-swatch legend-4"></span>Four</span>
+            <span class="legend-item"><span class="legend-swatch legend-6"></span>Six</span>
+            <span class="legend-item"><span class="legend-swatch legend-w"></span>Wicket</span>
+            <span class="legend-item"><span class="legend-swatch legend-ex"></span>Extra</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Balanced Primary Workspace: Commentary/Stats/Leaderboard vs Prediction/Fan Chat -->
+    <div class="dashboard-grid">
+      <!-- Left Column: Tabbed Match Feed (stretches to match right column height) -->
+      <section class="card feed-panel" aria-label="Match commentary, scorecard and leaderboard">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" role="tab" data-tab="commentary" aria-selected="true">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span>Commentary</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" data-tab="scorecard" aria-selected="false">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span>Scorecard</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" data-tab="leaderboard" aria-selected="false">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+            <span>Leaderboard</span>
+          </button>
+        </div>
+
+        <!-- Commentary Panel -->
+        <div id="tab-commentary" class="tab-pane-flex">
+          <div class="commentary-list" id="commentary-feed">
+            <div class="empty-state">Loading live commentary feed...</div>
+          </div>
+        </div>
+
+        <!-- Scorecard Stats Panel -->
+        <div id="tab-scorecard" class="tab-pane-scroll hidden">
+          <div class="card-body">
+            <div class="subtable-head">
+              <h3 class="subtable-title">Batting Summary</h3>
+              <span class="badge badge-neutral" id="batting-count-badge">0 Batters</span>
+            </div>
+            <div class="table-wrap stats-table-frame">
+              <table class="data-table stats-table">
+                <thead>
+                  <tr>
+                    <th>Batter</th>
+                    <th class="num">Inn</th>
+                    <th class="num">R</th>
+                    <th class="num">B</th>
+                    <th class="num">4s</th>
+                    <th class="num">6s</th>
+                    <th class="num">SR</th>
+                  </tr>
+                </thead>
+                <tbody id="batting-table-body">
+                  <tr><td colspan="7" class="empty-state">No batting data yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="subtable-head" style="margin-top:1.35rem;">
+              <h3 class="subtable-title">Bowling Figures</h3>
+              <span class="badge badge-neutral" id="bowling-count-badge">0 Bowlers</span>
+            </div>
+            <div class="table-wrap stats-table-frame">
+              <table class="data-table stats-table">
+                <thead>
+                  <tr>
+                    <th>Bowler</th>
+                    <th class="num">Inn</th>
+                    <th class="num">O</th>
+                    <th class="num">R</th>
+                    <th class="num">W</th>
+                    <th class="num">Econ</th>
+                  </tr>
+                </thead>
+                <tbody id="bowling-table-body">
+                  <tr><td colspan="6" class="empty-state">No bowling data yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Leaderboard Panel -->
+        <div id="tab-leaderboard" class="tab-pane-scroll hidden">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Fan</th>
+                  <th class="num">Points</th>
+                  <th class="num">Exact</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboard-table-body">
+                <tr><td colspan="5" class="empty-state">No scored predictions yet. Be the first!</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Over Prediction + Fan Chat (flex fills cleanly to align with left column) -->
+      <div class="stack-col stack-col-fill">
+        <!-- Over Prediction Console -->
+        <section class="card" aria-label="Predict upcoming over runs">
+          <div class="card-header">
+            <h2 class="card-title">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+              <span>Over Prediction</span>
+            </h2>
+            <span class="badge badge-info" id="pred-target-badge">Innings 1 &bull; Over 2</span>
+          </div>
+          <div class="card-body">
+            <div class="prediction-controls">
+              <label for="pred-over-select" class="text-secondary" style="font-size:0.8rem;font-weight:600;">Target Over</label>
+              <select id="pred-over-select" class="form-select"></select>
+              <span class="text-muted" style="font-size:0.74rem;margin-left:auto;">Exact 10 pts &bull; Adjacent 3 pts</span>
+            </div>
+
+            <div id="pred-feedback" class="alert hidden" role="status"></div>
+
+            <div class="bucket-grid" id="pred-buckets">
+              <button type="button" class="bucket-btn" data-bucket="0-5">
+                <span class="bucket-range mono">0-5</span>
+                <span class="bucket-caption">Quiet over</span>
+              </button>
+              <button type="button" class="bucket-btn" data-bucket="6-10">
+                <span class="bucket-range mono">6-10</span>
+                <span class="bucket-caption">Balanced</span>
+              </button>
+              <button type="button" class="bucket-btn" data-bucket="11+">
+                <span class="bucket-range mono">11+</span>
+                <span class="bucket-caption">Big over</span>
+              </button>
+            </div>
+
+            <div id="pred-auth-note" class="pred-note"></div>
+
+            <div class="pred-history" id="pred-history"></div>
+          </div>
+        </section>
+
+        <!-- Real-Time Fan Chat -->
+        <section class="card chat-panel" aria-label="Live fan chat">
+          <div class="card-header">
+            <h2 class="card-title">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span>Fan Chat</span>
+            </h2>
+            <span class="text-muted" style="font-size:0.73rem;">5 msgs / 10s &bull; Moderated</span>
+          </div>
+          <div id="chat-error" class="alert alert-error hidden" style="margin:0.75rem 1rem 0;" role="alert"></div>
+          <div class="chat-messages" id="chat-messages">
+            <div class="empty-state">Loading fan chat...</div>
+          </div>
+          <form class="chat-form" id="chat-form">
+            <input class="form-input" id="chat-input" type="text" maxlength="400" placeholder="Share your reaction..." aria-label="Chat message">
+            <button type="submit" class="btn btn-primary" id="chat-send-btn">
+              <span>Send</span>
+            </button>
+          </form>
+        </section>
+      </div>
+    </div>
+
+    <!-- Full-Width Ask the Match AI Console (balanced horizontal analyst layout) -->
+    <section class="card ask-band" aria-label="Ask the Match AI Assistant">
+      <div class="ask-layout">
+        <div class="ask-sidebar">
+          <div>
+            <div class="ask-heading-row">
+              <h2 class="card-title">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+                <span>Ask the Match</span>
+              </h2>
+              <span class="badge badge-ai">SQL Grounded</span>
+            </div>
+            <p class="ask-desc">
+              Query verified live statistics directly from MySQL — scores, leaders, run rates, boundaries, wickets, and recent overs.
+            </p>
+          </div>
+          <div>
+            <div class="ask-prompts-label">Quick Questions</div>
+            <div class="quick-prompts" id="quick-prompts">
+              <button type="button" class="prompt-chip" data-q="What is the current score?">Current score</button>
+              <button type="button" class="prompt-chip" data-q="Who is the top scorer?">Top scorer</button>
+              <button type="button" class="prompt-chip" data-q="How many runs were scored in the last over?">Last over runs</button>
+              <button type="button" class="prompt-chip" data-q="Who scored the last boundary?">Last boundary</button>
+              <button type="button" class="prompt-chip" data-q="What is the current run rate?">Run rate</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ask-main">
+          <div class="ai-messages" id="ai-messages">
+            <div class="ai-bubble bot">
+              Ask about the live score, top scorer, wickets fallen, last over runs, boundaries, or run rate. Responses are strictly grounded in live MySQL match data.
+            </div>
+          </div>
+          <form class="chat-form" id="ai-form">
+            <input class="form-input" id="ai-input" type="text" maxlength="300" placeholder="Ask a question about this match..." aria-label="Ask a question about the match">
+            <button type="submit" class="btn btn-primary" id="ai-send-btn">
+              <span>Ask</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Profile Modal -->
+  <div class="modal-backdrop" id="profile-modal" hidden role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 class="card-title" id="profile-modal-title">Fan Profile</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="profile-close-btn" aria-label="Close profile modal">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="card-body" id="profile-modal-body">
+        <div class="empty-state">Loading profile...</div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>KRIKBUZZ <span class="brand-live">LIVE</span></strong>
+        <span>Real-Time Cricket Match Centre &bull; WebSocket Replay &amp; AI</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="/index.html">Overview</a>
+        <a href="/admin.html">Admin Console</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/ws.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Console – Krikbuzz Live</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/pages.css">
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <main class="container dashboard-main">
+    <section id="admin-guard-msg" class="alert alert-error hidden" role="alert"></section>
+
+    <div id="admin-content" class="admin-stack hidden">
+      <section class="card scoreboard-hero">
+        <div class="card-header">
+          <h1 class="card-title" style="font-family:var(--font-display);font-size:1.55rem;text-transform:uppercase;letter-spacing:0.03em;">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Match Operations Console</span>
+          </h1>
+          <span class="badge badge-warn">Admin Only</span>
+        </div>
+        <div class="card-body">
+          <p class="text-secondary" style="margin:0 0 1rem;font-size:0.86rem;max-width:720px;">
+            The demo cricket match simulator runs continuously in the background. Use these server-authorized controls to inspect and manage live match operations.
+          </p>
+          <div id="admin-action-feedback" class="alert hidden" role="status"></div>
+          <div class="admin-actions">
+            <button type="button" class="btn btn-primary" data-sim="step" data-count="1">Generate 1 Ball</button>
+            <button type="button" class="btn btn-secondary" data-sim="step" data-count="6">Simulate 6 Balls</button>
+            <button type="button" class="btn btn-secondary" data-sim="pause">Pause Simulator</button>
+            <button type="button" class="btn btn-secondary" data-sim="resume">Resume Simulator</button>
+            <button type="button" class="btn btn-secondary" data-sim="advance">Advance Break / Cycle</button>
+            <button type="button" class="btn btn-danger" data-sim="reset">Start Fresh Cycle</button>
+            <button type="button" class="btn btn-outline" id="admin-refresh-btn">Refresh Status</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="kpi-grid" aria-label="System metrics">
+        <div class="card kpi-card">
+          <div class="kpi-label">Match Score</div>
+          <div class="kpi-value mono text-live" id="kpi-score">--/--</div>
+          <div class="text-muted" style="font-size:0.76rem;margin-top:0.2rem;" id="kpi-overs">--</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Simulator</div>
+          <div class="kpi-value" id="kpi-sim-status">--</div>
+          <div class="text-muted" style="font-size:0.76rem;margin-top:0.2rem;" id="kpi-sim-interval">--</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">WS Clients</div>
+          <div class="kpi-value mono" id="kpi-ws-clients">0</div>
+          <div class="text-muted" style="font-size:0.76rem;margin-top:0.2rem;" id="kpi-last-seq">seq #0</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Registered Fans</div>
+          <div class="kpi-value mono" id="kpi-users">0</div>
+          <div class="text-muted" style="font-size:0.76rem;margin-top:0.2rem;" id="kpi-ai-mode">AI: --</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Database &amp; Runtime Snapshot</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <tbody id="admin-details-body">
+              <tr><td class="empty-state">Loading match status...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>KRIKBUZZ <span class="brand-live">LIVE</span></strong>
+        <span>Authorized Admin Operations Console</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="/index.html">Overview</a>
+        <a href="/dashboard.html">Live Match Centre</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

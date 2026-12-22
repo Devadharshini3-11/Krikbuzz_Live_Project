@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign Up – Krikbuzz Live</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/pages.css">
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <main class="auth-page">
+    <aside class="auth-aside" aria-hidden="true">
+      <div>
+        <span class="badge badge-live"><span class="live-dot"></span> Join the Stand</span>
+        <h2 class="auth-aside-title">Predict Every Over. <span>Climb the Board.</span></h2>
+        <p class="auth-aside-copy">
+          Create a fan account to submit run predictions, chat live with other spectators, and track your accuracy across the demo match.
+        </p>
+        <ul class="auth-points">
+          <li>
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Earn 10 points for exact bucket predictions and 3 for adjacent</span>
+          </li>
+          <li>
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Real-time fan chat with rate limiting and AI moderation</span>
+          </li>
+          <li>
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Dedicated fan profile with points and prediction accuracy</span>
+          </li>
+        </ul>
+      </div>
+      <div class="auth-aside-foot">
+        New accounts are created with the standard Fan role. Admin privileges are strictly server-managed.
+      </div>
+    </aside>
+
+    <div class="auth-main">
+      <section class="card auth-card" aria-labelledby="signup-heading">
+        <h1 id="signup-heading">Create Account</h1>
+        <p class="auth-subtitle">Join Krikbuzz Live in seconds to start predicting and chatting.</p>
+
+        <div id="auth-error" class="alert alert-error hidden" role="alert"></div>
+
+        <form id="signup-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="name">Full Name</label>
+            <input class="form-input" id="name" name="name" type="text" autocomplete="name" placeholder="Cricket Fan" minlength="2" maxlength="80" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="email">Email Address</label>
+            <input class="form-input" id="email" name="email" type="email" autocomplete="email" placeholder="fan@example.com" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="password">Password</label>
+            <div class="password-field">
+              <input class="form-input" id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required>
+              <button type="button" class="password-toggle" id="toggle-password" aria-label="Show password" aria-pressed="false"></button>
+            </div>
+            <span class="form-hint">Minimum 6 characters required.</span>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="submit-btn">Create Account</button>
+        </form>
+
+        <div class="auth-footer">
+          Already have an account? <a href="/login.html">Log in</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
+</body>
+</html>
