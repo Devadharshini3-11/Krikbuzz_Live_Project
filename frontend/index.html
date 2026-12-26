@@ -24,10 +24,63 @@
             <span class="badge badge-live"><span class="live-dot"></span> Always-Live Broadcast</span>
             <span class="badge badge-neutral">Real-Time WebSocket Feed</span>
           </div>
-          <h1>Live Cricket Scores.<br><span>Built for Speed &amp; AI.</span></h1>
+          <div class="hero-title-lockup">
+            <svg class="hero-ball-swoosh" viewBox="0 0 190 68" aria-hidden="true">
+              <defs>
+                <linearGradient id="kb-swoosh-main" x1="0%" y1="90%" x2="100%" y2="15%">
+                  <stop offset="0%" stop-color="#10b981" stop-opacity="0"/>
+                  <stop offset="42%" stop-color="#10b981" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#34d399" stop-opacity="1"/>
+                </linearGradient>
+                <linearGradient id="kb-swoosh-hi" x1="0%" y1="100%" x2="100%" y2="10%">
+                  <stop offset="0%" stop-color="#a7f3d0" stop-opacity="0"/>
+                  <stop offset="55%" stop-color="#6ee7b7" stop-opacity="0.7"/>
+                  <stop offset="100%" stop-color="#ecfdf5" stop-opacity="0.95"/>
+                </linearGradient>
+                <linearGradient id="kb-swoosh-tail" x1="0%" y1="100%" x2="100%" y2="30%">
+                  <stop offset="0%" stop-color="#059669" stop-opacity="0"/>
+                  <stop offset="60%" stop-color="#10b981" stop-opacity="0.65"/>
+                  <stop offset="100%" stop-color="#34d399" stop-opacity="0.92"/>
+                </linearGradient>
+                <radialGradient id="kb-ball-shade" cx="36%" cy="30%" r="72%">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="55%" stop-color="#f1f5f9"/>
+                  <stop offset="82%" stop-color="#cbd5e1"/>
+                  <stop offset="100%" stop-color="#94a3b8"/>
+                </radialGradient>
+                <clipPath id="kb-ball-clip">
+                  <circle cx="156" cy="27" r="19"/>
+                </clipPath>
+              </defs>
+
+              <!-- Layered dynamic emerald motion swoosh -->
+              <path d="M8 52 C48 24, 96 15, 146 21 L148 31 C102 25, 58 31, 8 52 Z" fill="url(#kb-swoosh-main)"/>
+              <path d="M26 42 C64 20, 108 12, 149 16 L148 21 C108 17, 68 23, 26 42 Z" fill="url(#kb-swoosh-hi)"/>
+              <path d="M46 50 C86 31, 118 27, 146 33 C140 40, 134 45, 128 52 C131 43, 127 38, 114 37 C92 35, 68 41, 46 50 Z" fill="url(#kb-swoosh-tail)"/>
+              <path d="M18 33 C62 11, 106 7, 144 12 C107 10, 64 15, 18 33 Z" fill="url(#kb-swoosh-hi)" opacity="0.65"/>
+
+              <!-- Realistic 3D white cricket ball with seam -->
+              <circle cx="156" cy="27" r="19" fill="url(#kb-ball-shade)" stroke="rgba(255,255,255,0.65)" stroke-width="0.9"/>
+              <g clip-path="url(#kb-ball-clip)">
+                <!-- Subtle rim bounce reflection -->
+                <path d="M140 40 C150 47, 166 46, 174 35" fill="none" stroke="#64748b" stroke-width="2.4" opacity="0.32"/>
+                <!-- Primary cricket seam curve -->
+                <path d="M137 32 C148 36, 161 32, 174 17" fill="none" stroke="#1e293b" stroke-width="1.65" stroke-linecap="round"/>
+                <path d="M138 35.5 C150 39.5, 163 35.5, 176 20.5" fill="none" stroke="#1e293b" stroke-width="1.65" stroke-linecap="round"/>
+                <!-- Inner dashed stitch marks -->
+                <path d="M138.5 33.7 C149.2 37.7, 162.2 33.7, 175 18.8" fill="none" stroke="#334155" stroke-width="1.3" stroke-dasharray="2.1 2.2" stroke-linecap="round"/>
+                <!-- Opposite secondary seam curve (classic 3D rotation perspective) -->
+                <path d="M140 16 C149 8, 162 8, 171 13" fill="none" stroke="#334155" stroke-width="1.2" stroke-dasharray="2.2 2.4" opacity="0.78" stroke-linecap="round"/>
+                <path d="M140 20 C149 12, 161 12, 169 16" fill="none" stroke="#475569" stroke-width="0.85" opacity="0.45" stroke-linecap="round"/>
+                <!-- Specular gloss highlight -->
+                <ellipse cx="149" cy="18" rx="6.5" ry="3.2" transform="rotate(-24 149 18)" fill="#ffffff" opacity="0.65"/>
+              </g>
+            </svg>
+            <h1>Krikbuzz <span>Live</span></h1>
+          </div>
+          <p class="hero-tagline">Feel the Cricket. Live the Excitement.</p>
           <p class="hero-desc">
-            A real-time match centre delivering ball-by-ball updates with MySQL-backed reconnect replay,
-            grounded AI commentary, over run predictions, moderated fan chat, and verified match Q&amp;A.
+            Every ball brings a new thrill. Follow every run, every wicket and every unforgettable moment with Krikbuzz Live.
           </p>
           <div class="hero-actions">
             <a href="/dashboard.html" class="btn btn-primary btn-lg">
@@ -88,26 +141,26 @@
           </div>
         </aside>
       </div>
-    </section>
 
-    <!-- Live Match Information Strip -->
-    <section class="container" aria-label="Match information">
-      <div class="match-info-strip">
-        <div class="match-info-cell">
-          <div class="match-info-label">Format</div>
-          <div class="match-info-value mono" id="info-format">T5 Demo Series</div>
-        </div>
-        <div class="match-info-cell">
-          <div class="match-info-label">Venue</div>
-          <div class="match-info-value" id="info-venue">Connecting...</div>
-        </div>
-        <div class="match-info-cell">
-          <div class="match-info-label">Match Status</div>
-          <div class="match-info-value text-live" id="info-status">Syncing</div>
-        </div>
-        <div class="match-info-cell">
-          <div class="match-info-label">Sequence Pointer</div>
-          <div class="match-info-value mono" id="info-seq">seq #0</div>
+      <!-- Live Match Information Strip (continues over stadium background) -->
+      <div class="container" aria-label="Match information">
+        <div class="match-info-strip">
+          <div class="match-info-cell">
+            <div class="match-info-label">Format</div>
+            <div class="match-info-value mono" id="info-format">T5 Demo Series</div>
+          </div>
+          <div class="match-info-cell">
+            <div class="match-info-label">Venue</div>
+            <div class="match-info-value" id="info-venue">Connecting...</div>
+          </div>
+          <div class="match-info-cell">
+            <div class="match-info-label">Match Status</div>
+            <div class="match-info-value text-live" id="info-status">Syncing</div>
+          </div>
+          <div class="match-info-cell">
+            <div class="match-info-label">Sequence Pointer</div>
+            <div class="match-info-value mono" id="info-seq">seq #0</div>
+          </div>
         </div>
       </div>
     </section>
@@ -123,7 +176,15 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><path d="M2 12a10 10 0 0 1 10-10"/><path d="M5 12a7 7 0 0 1 7-7"/><path d="M8 12a4 4 0 0 1 4-4"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="14" cy="14" r="2.2" fill="currentColor" stroke="none"/>
+                <path d="M9.6 18.4a6.2 6.2 0 0 1 0-8.8"/>
+                <path d="M18.4 9.6a6.2 6.2 0 0 1 0 8.8"/>
+                <path d="M6.2 21.8a11 11 0 0 1 0-15.6" opacity="0.62"/>
+                <path d="M21.8 6.2a11 11 0 0 1 0 15.6" opacity="0.62"/>
+                <path d="M14 16.5V23.5"/>
+                <path d="M10.5 23.5h7"/>
+              </svg>
             </div>
             <span class="capability-index">01</span>
           </div>
@@ -134,7 +195,12 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 7.5A3.5 3.5 0 0 1 8.5 4h9A3.5 3.5 0 0 1 21 7.5v7A3.5 3.5 0 0 1 17.5 18H11l-4.5 4v-4H8.5A3.5 3.5 0 0 1 5 14.5z"/>
+                <circle cx="11.5" cy="11" r="3.4"/>
+                <path d="M9.2 9.1c1.6 1 2.7 2.2 4.3 3.7" stroke-width="1.35"/>
+                <path d="M22.5 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor" stroke="none"/>
+              </svg>
             </div>
             <span class="capability-index">02</span>
           </div>
@@ -145,7 +211,13 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="22.5" x2="24" y2="22.5"/>
+                <rect x="6" y="13.5" width="4" height="9" rx="1" fill="currentColor" fill-opacity="0.22"/>
+                <rect x="12" y="8" width="4" height="14.5" rx="1" fill="currentColor" fill-opacity="0.45"/>
+                <rect x="18" y="11" width="4" height="11.5" rx="1" fill="currentColor" fill-opacity="0.22"/>
+                <path d="M7.5 10.2l6.5-4.7 6.5 3.2" stroke-dasharray="1.8 2" opacity="0.8"/>
+              </svg>
             </div>
             <span class="capability-index">03</span>
           </div>
@@ -156,7 +228,14 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 7A2.5 2.5 0 0 1 7 4.5h11A2.5 2.5 0 0 1 20.5 7v6.5"/>
+                <path d="M12.5 16.5H8l-3.5 3V7"/>
+                <line x1="8" y1="9" x2="15" y2="9" opacity="0.65"/>
+                <line x1="8" y1="12.2" x2="12" y2="12.2" opacity="0.65"/>
+                <path d="M19.5 12.2l5 1.8v4.1c0 3-2.1 5.1-5 6.1-2.9-1-5-3.1-5-6.1V14z" fill="currentColor" fill-opacity="0.18"/>
+                <path d="M17.3 18.1l1.5 1.5 3.1-3.1" stroke-width="1.7"/>
+              </svg>
             </div>
             <span class="capability-index">04</span>
           </div>
@@ -167,7 +246,13 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="6.5" width="16.5" height="13.5" rx="3" fill="currentColor" fill-opacity="0.1"/>
+                <path d="M8.5 20l-2.8 3.2V20"/>
+                <path d="M9.8 11.2a2.4 2.4 0 0 1 4.6.8c0 1.4-2.1 1.8-2.1 3"/>
+                <circle cx="12.3" cy="17.2" r="0.7" fill="currentColor" stroke="none"/>
+                <path d="M22.2 4l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z" fill="currentColor" stroke="none"/>
+              </svg>
             </div>
             <span class="capability-index">05</span>
           </div>
@@ -178,7 +263,15 @@
         <article class="capability-row">
           <div class="capability-top">
             <div class="capability-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              <svg class="cap-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.5 5h9v5.2a4.5 4.5 0 0 1-9 0z" fill="currentColor" fill-opacity="0.18"/>
+                <path d="M9.5 7H6.8A1.8 1.8 0 0 0 5 8.8c0 1.9 1.4 3.4 3.3 3.4h1.3"/>
+                <path d="M18.5 7h2.7A1.8 1.8 0 0 1 23 8.8c0 1.9-1.4 3.4-3.3 3.4h-1.3"/>
+                <path d="M14 14.7v3.3"/>
+                <rect x="4.5" y="20" width="5.5" height="4" rx="0.8" fill="currentColor" fill-opacity="0.2"/>
+                <rect x="10.8" y="18" width="6.4" height="6" rx="0.8" fill="currentColor" fill-opacity="0.4"/>
+                <rect x="18" y="21" width="5.5" height="3" rx="0.8" fill="currentColor" fill-opacity="0.2"/>
+              </svg>
             </div>
             <span class="capability-index">06</span>
           </div>

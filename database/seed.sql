@@ -8,7 +8,7 @@ USE krikbuzz_live;
 INSERT INTO matches (id, title, team_a, team_b, venue, status, current_innings, match_cycle, overs_limit, last_seq)
 VALUES (
   'demo',
-  'India AI Strikers vs Royal Challengers XI',
+  'India Strikers vs Royal Challengers',
   'India AI Strikers',
   'Royal Challengers XI',
   'Krikbuzz Arena, Bengaluru',

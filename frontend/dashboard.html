@@ -130,7 +130,27 @@
       </div>
     </section>
 
-    <!-- Balanced Primary Workspace: Commentary/Stats/Leaderboard vs Prediction/Fan Chat -->
+    <!-- Over-by-Over Timeline (derived strictly from live frontend delivery state) -->
+    <section class="card ot-card" id="over-timeline-section" aria-label="Over-by-Over Delivery Timeline">
+      <div class="ot-header">
+        <div class="ot-title-group">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/><line x1="7.2" y1="12" x2="9.8" y2="12"/><line x1="14.2" y1="12" x2="16.8" y2="12"/></svg>
+          <span class="ot-heading">Over-by-Over Timeline</span>
+          <span class="badge badge-neutral mono" id="ot-meta-badge">Innings 1</span>
+        </div>
+        <div class="ot-legend" aria-hidden="true">
+          <span class="ot-legend-item"><span class="ot-dot ot-dot-4"></span>4 / 6</span>
+          <span class="ot-legend-item"><span class="ot-dot ot-dot-w"></span>Wicket</span>
+          <span class="ot-legend-item"><span class="ot-dot ot-dot-n"></span>Dot / Run</span>
+          <span class="ot-legend-item"><span class="ot-dot ot-dot-ex"></span>Extra</span>
+        </div>
+      </div>
+      <div class="ot-body" id="over-timeline-body">
+        <div class="ot-empty">Waiting for deliveries to build the over timeline...</div>
+      </div>
+    </section>
+
+    <!-- Primary Match Centre Grid -->
     <div class="dashboard-grid">
       <!-- Left Column: Tabbed Match Feed (stretches to match right column height) -->
       <section class="card feed-panel" aria-label="Match commentary, scorecard and leaderboard">
@@ -208,21 +228,36 @@
 
         <!-- Leaderboard Panel -->
         <div id="tab-leaderboard" class="tab-pane-scroll hidden">
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Fan</th>
-                  <th class="num">Points</th>
-                  <th class="num">Exact</th>
-                  <th class="num">Total</th>
-                </tr>
-              </thead>
-              <tbody id="leaderboard-table-body">
-                <tr><td colspan="5" class="empty-state">No scored predictions yet. Be the first!</td></tr>
-              </tbody>
-            </table>
+          <div class="leaderboard-wrap">
+            <div class="lb-header-bar">
+              <div class="lb-header-title">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+                <span>Tournament Standings</span>
+              </div>
+              <span class="badge badge-neutral mono" id="leaderboard-count-badge">0 Fans</span>
+            </div>
+
+            <!-- Top 3 Winners Podium (populated dynamically from real API data) -->
+            <div class="lb-podium hidden" id="leaderboard-podium" aria-label="Top 3 Winners Podium"></div>
+
+            <!-- Full Ranking Table -->
+            <div class="table-wrap stats-table-frame">
+              <table class="data-table lb-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Fan</th>
+                    <th class="num">Points</th>
+                    <th class="num">Exact</th>
+                    <th class="num">Total</th>
+                    <th class="num">Accuracy</th>
+                  </tr>
+                </thead>
+                <tbody id="leaderboard-table-body">
+                  <tr><td colspan="6" class="empty-state">No scored predictions yet. Be the first!</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>

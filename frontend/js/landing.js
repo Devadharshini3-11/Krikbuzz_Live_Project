@@ -27,13 +27,20 @@
     return 'LIVE';
   }
 
+  function formatPreviewTitle(match) {
+    if (match && match.teamA && match.teamB) {
+      return `${match.teamA} VS ${match.teamB}`;
+    }
+    return String((match && match.title) || '').replace(/\bvs\b/i, 'VS');
+  }
+
   function renderMatch(match) {
     if (!match || !match.scoreboard) return;
     const sb = match.scoreboard;
     const statusText = formatStatusLabel(match.status);
 
-    els.title.textContent = match.title;
-    els.teams.textContent = `${sb.battingTeam} vs ${sb.bowlingTeam}`;
+    els.title.textContent = formatPreviewTitle(match);
+    els.teams.textContent = `${sb.battingTeam} VS ${sb.bowlingTeam}`;
     if (els.crest) els.crest.innerHTML = renderTeamCrest(sb.battingTeam);
     if (els.statusTag) els.statusTag.textContent = statusText;
     els.score.textContent = `${sb.runs}/${sb.wickets}`;
@@ -94,7 +101,7 @@
               <span>CRR <strong>${Number(s.runRate || 0).toFixed(2)}</strong></span>
               <span>Innings <strong>${escapeHtml(s.innings)}</strong></span>
             `;
-            els.teams.textContent = `${s.battingTeam} vs ${s.bowlingTeam}`;
+            els.teams.textContent = `${s.battingTeam} VS ${s.bowlingTeam}`;
           }
           els.seq.textContent = `seq #${data.seq}`;
           if (els.infoSeq) els.infoSeq.textContent = `seq #${data.seq}`;

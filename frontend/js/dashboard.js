@@ -2,7 +2,7 @@
   'use strict';
 
   const MATCH_ID = 'demo';
-  const { escapeHtml, ballClass, formatTime, showToast, renderTeamCrest, renderHeader } = window.KrikUI;
+  const { escapeHtml, formatMatchTitle, ballClass, formatTime, showToast, renderTeamCrest, renderHeader } = window.KrikUI;
 
   renderHeader('dashboard');
 
@@ -46,10 +46,14 @@
     currentOverRuns: document.getElementById('current-over-runs'),
     currentOverBalls: document.getElementById('current-over-balls'),
     recentBallsStrip: document.getElementById('recent-balls-strip'),
+    overTimelineBody: document.getElementById('over-timeline-body'),
+    overTimelineMeta: document.getElementById('ot-meta-badge'),
     commentaryFeed: document.getElementById('commentary-feed'),
     battingBody: document.getElementById('batting-table-body'),
     bowlingBody: document.getElementById('bowling-table-body'),
     leaderboardBody: document.getElementById('leaderboard-table-body'),
+    leaderboardPodium: document.getElementById('leaderboard-podium'),
+    leaderboardCountBadge: document.getElementById('leaderboard-count-badge'),
     predTargetBadge: document.getElementById('pred-target-badge'),
     predOverSelect: document.getElementById('pred-over-select'),
     predFeedback: document.getElementById('pred-feedback'),
@@ -102,7 +106,7 @@
     state.match = match;
     const sb = match.scoreboard;
 
-    el.title.textContent = match.title;
+    el.title.textContent = formatMatchTitle(match.title);
     el.venue.textContent = match.venue ? `• ${match.venue}` : '';
     el.battingTeam.textContent = sb.battingTeam;
     if (el.battingCrest) el.battingCrest.innerHTML = renderTeamCrest(sb.battingTeam);
@@ -146,6 +150,7 @@
 
     renderOverBalls(sb.currentOverBalls || []);
     renderRecentStrip();
+    renderOverTimeline();
     syncPredictionControls();
   }
 
@@ -163,6 +168,141 @@
     el.currentOverBalls.innerHTML = overBalls
       .map((b) => `<span class="ball-pill ${ballClass(b)}" title="${escapeHtml(b.batter)} vs ${escapeHtml(b.bowler)}">${escapeHtml(b.label)}</span>`)
       .join('');
+  }
+
+  function otBallClass(ball) {
+    if (!ball) return 'ot-ball-0';
+    if (Boolean(ball.wicket)) return 'ot-ball-w';
+    const batRuns = Number(ball.runs || 0);
+    if (batRuns === 6) return 'ot-ball-6';
+    if (batRuns === 4) return 'ot-ball-4';
+    if (ball.extraType && ball.extraType !== 'none') return 'ot-ball-extra';
+    if (batRuns === 0) return 'ot-ball-0';
+    return 'ot-ball-run';
+  }
+
+  function renderOverTimeline() {
+    if (!el.overTimelineBody) return;
+
+    if (!state.match || !state.match.scoreboard) {
+      el.overTimelineBody.innerHTML = '<div class="ot-empty">Waiting for live match data...</div>';
+      return;
+    }
+
+    const activeCycle = Number(state.match.matchCycle || 1);
+    const activeInnings = Number(state.match.scoreboard.innings || 1);
+    const matchEnded = state.match.status === 'innings_break' || state.match.status === 'completed';
+
+    // Gather deliveries for active cycle & innings from existing frontend state only
+    const inningsBalls = state.balls
+      .filter((b) =>
+        Number(b.innings) === activeInnings &&
+        (!b.cycleNumber || Number(b.cycleNumber) === activeCycle)
+      )
+      .sort((a, b) => a.seq - b.seq);
+
+    if (el.overTimelineMeta) {
+      const uniqueOversCount = new Set(inningsBalls.map((b) => Number(b.over))).size;
+      el.overTimelineMeta.textContent = `Innings ${activeInnings} • ${uniqueOversCount} Over${uniqueOversCount === 1 ? '' : 's'}`;
+    }
+
+    if (!inningsBalls.length) {
+      el.overTimelineBody.innerHTML = '<div class="ot-empty">No deliveries bowled yet in this innings.</div>';
+      return;
+    }
+
+    const latestSeq = inningsBalls[inningsBalls.length - 1].seq;
+
+    // Group strictly by over number
+    const overMap = new Map();
+    for (const ball of inningsBalls) {
+      const overNum = Number(ball.over);
+      if (!overMap.has(overNum)) overMap.set(overNum, []);
+      overMap.get(overNum).push(ball);
+    }
+
+    const sortedOvers = Array.from(overMap.keys()).sort((a, b) => b - a);
+    const highestOver = sortedOvers[0];
+
+    const completedGroups = [];
+    let currentGroup = null;
+
+    for (const overNum of sortedOvers) {
+      const balls = overMap.get(overNum);
+      const legalCount = balls.reduce((sum, b) => {
+        const isLegal = b.isLegal !== undefined ? Boolean(b.isLegal) : (!b.extraType || b.extraType === 'none');
+        return sum + (isLegal ? 1 : 0);
+      }, 0);
+      const totalRuns = balls.reduce((sum, b) => sum + Number(b.totalRuns !== undefined ? b.totalRuns : (Number(b.runs || 0) + Number(b.extras || 0))), 0);
+      const wickets = balls.reduce((sum, b) => sum + (b.wicket ? 1 : 0), 0);
+      const isComplete = matchEnded || overNum < highestOver || legalCount >= 6;
+      const bowler = balls[0].bowler || '';
+
+      const group = { overNum, balls, totalRuns, wickets, legalCount, bowler, isComplete };
+      if (!currentGroup && overNum === highestOver && !isComplete) {
+        currentGroup = group;
+      } else {
+        completedGroups.push(group);
+      }
+    }
+
+    function renderBallToken(b, compact = false) {
+      const isLatest = b.seq === latestSeq;
+      const totalOnBall = b.totalRuns !== undefined ? b.totalRuns : (Number(b.runs || 0) + Number(b.extras || 0));
+      const extraTag = b.extraType && b.extraType !== 'none' ? ` (${b.extraType})` : '';
+      const tip = `Over ${b.over}.${b.ball} • ${b.batter} vs ${b.bowler} • ${b.wicket ? 'WICKET' : `${totalOnBall} run(s)`}${extraTag} • #${b.seq}`;
+      const sizeCls = compact ? 'ot-ball-sm' : '';
+      const latestCls = isLatest ? 'ot-latest' : '';
+      return `<span class="ot-ball ${otBallClass(b)} ${sizeCls} ${latestCls}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${escapeHtml(b.label)}</span>`;
+    }
+
+    const currentHtml = currentGroup
+      ? `
+        <div class="ot-zone ot-zone-current">
+          <div class="ot-zone-label">
+            <span class="ot-live-tag"><span class="live-dot"></span> Current Over</span>
+          </div>
+          <article class="ot-over ot-over-current">
+            <div class="ot-over-head">
+              <div class="ot-over-title">
+                <strong>Over ${currentGroup.overNum}</strong>
+                ${currentGroup.bowler ? `<span class="ot-bowler">${escapeHtml(currentGroup.bowler)}</span>` : ''}
+              </div>
+              <span class="ot-over-summary mono">${currentGroup.totalRuns}R${currentGroup.wickets ? ` • <span class="ot-w-count">${currentGroup.wickets}W</span>` : ''}</span>
+            </div>
+            <div class="ot-balls-row">
+              ${currentGroup.balls.map((b) => renderBallToken(b, false)).join('')}
+            </div>
+          </article>
+        </div>
+      `
+      : '';
+
+    const completedHtml = completedGroups.length
+      ? `
+        <div class="ot-zone ot-zone-completed">
+          <div class="ot-zone-label">
+            <span>Completed Overs</span>
+            <span class="mono">${completedGroups.length}</span>
+          </div>
+          <div class="ot-completed-list">
+            ${completedGroups.map((g) => `
+              <article class="ot-over ot-over-done">
+                <div class="ot-over-head">
+                  <strong>Ov ${g.overNum}</strong>
+                  <span class="ot-over-summary mono">${g.totalRuns}R${g.wickets ? ` <span class="ot-w-count">${g.wickets}W</span>` : ''}</span>
+                </div>
+                <div class="ot-balls-row">
+                  ${g.balls.map((b) => renderBallToken(b, true)).join('')}
+                </div>
+              </article>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    el.overTimelineBody.innerHTML = `<div class="ot-grid">${currentHtml}${completedHtml}</div>`;
   }
 
   function renderRecentStrip() {
@@ -199,6 +339,7 @@
 
     renderCommentary();
     renderRecentStrip();
+    renderOverTimeline();
 
     if (isNewLive && state.match && state.match.scoreboard) {
       const sb = state.match.scoreboard;
@@ -245,7 +386,20 @@
     }
 
     el.commentaryFeed.innerHTML = state.balls.slice(0, 35).map((b, idx) => {
-      const hi = b.wicket ? 'highlight-w' : (b.runs === 6 ? 'highlight-6' : (b.runs === 4 ? 'highlight-4' : ''));
+      // Classify strictly from structured delivery fields (never from commentary text)
+      const isWicket = Boolean(b.wicket);
+      const batRuns = Number(b.runs || 0);
+      const isSix = !isWicket && batRuns === 6;
+      const isFour = !isWicket && batRuns === 4;
+
+      const hi = isWicket ? 'highlight-w' : (isSix ? 'highlight-6' : (isFour ? 'highlight-4' : ''));
+      const eventBadge = isWicket
+        ? '<span class="comm-event-badge event-w">WICKET</span>'
+        : (isSix
+          ? '<span class="comm-event-badge event-6">SIX</span>'
+          : (isFour
+            ? '<span class="comm-event-badge event-4">FOUR</span>'
+            : ''));
       const pop = idx === 0 ? 'pop' : '';
       const commText = b.commentary
         ? escapeHtml(b.commentary)
@@ -262,6 +416,7 @@
           </div>
           <div>
             <div class="comm-meta">
+              ${eventBadge}
               <strong>${escapeHtml(b.batter)}</strong>
               <span>to ${escapeHtml(b.bowler)}</span>
               <span class="text-muted mono">#${b.seq}</span>
@@ -351,27 +506,95 @@
     }
   }
 
+  function getUserInitials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'F';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function renderPodium(topThree, me) {
+    if (!el.leaderboardPodium) return;
+    if (!topThree.length) {
+      el.leaderboardPodium.innerHTML = '';
+      el.leaderboardPodium.classList.add('hidden');
+      return;
+    }
+
+    const crownSvg = '<svg class="lb-crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l-2-10-4.5 4L12 5 9.5 12 5 8Z"/></svg>';
+    const medalLabel = { 1: '1st', 2: '2nd', 3: '3rd' };
+
+    el.leaderboardPodium.innerHTML = topThree.map((row) => {
+      const place = row.rank <= 3 ? row.rank : 3;
+      const isMe = me && Number(me.id) === Number(row.userId);
+      const total = Number(row.totalPredictions || 0);
+      const correct = Number(row.correctPredictions || 0);
+      const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
+
+      return `
+        <article class="lb-podium-card podium-${place} ${isMe ? 'is-me' : ''}">
+          <div class="lb-podium-top">
+            <span class="lb-medal">${medalLabel[place] || `#${row.rank}`}</span>
+            ${place === 1 ? crownSvg : ''}
+          </div>
+          <div class="lb-avatar lb-avatar-${place}" aria-hidden="true">${escapeHtml(getUserInitials(row.username))}</div>
+          <div class="lb-podium-name">
+            <span title="${escapeHtml(row.username)}">${escapeHtml(row.username)}</span>
+            ${isMe ? '<span class="badge badge-live lb-you-chip">YOU</span>' : ''}
+          </div>
+          <div class="lb-podium-pts mono">${row.totalPoints} <span>pts</span></div>
+          <div class="lb-podium-sub mono">${correct}/${total} exact &bull; ${accuracy}%</div>
+        </article>
+      `;
+    }).join('');
+    el.leaderboardPodium.classList.remove('hidden');
+  }
+
   async function refreshLeaderboard() {
     try {
       const { leaderboard } = await window.KrikAPI.getLeaderboard(MATCH_ID);
       state.leaderboard = leaderboard || [];
       const me = window.KrikAPI.getUser();
 
+      if (el.leaderboardCountBadge) {
+        const count = state.leaderboard.length;
+        el.leaderboardCountBadge.textContent = `${count} Fan${count === 1 ? '' : 's'}`;
+      }
+
       if (!state.leaderboard.length) {
-        el.leaderboardBody.innerHTML = '<tr><td colspan="5" class="empty-state">No scored predictions yet. Make a prediction!</td></tr>';
+        renderPodium([], me);
+        el.leaderboardBody.innerHTML = '<tr><td colspan="6" class="empty-state">No scored predictions yet. Make a prediction!</td></tr>';
         return;
       }
+
+      renderPodium(state.leaderboard.slice(0, 3), me);
 
       el.leaderboardBody.innerHTML = state.leaderboard.map((row) => {
         const isMe = me && Number(me.id) === Number(row.userId);
         const rankCls = row.rank <= 3 ? `rank-${row.rank}` : '';
+        const total = Number(row.totalPredictions || 0);
+        const correct = Number(row.correctPredictions || 0);
+        const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
+
         return `
           <tr class="${isMe ? 'is-me' : ''}">
             <td><span class="rank-pill ${rankCls}">${row.rank}</span></td>
-            <td><strong>${escapeHtml(row.username)}</strong>${isMe ? ' <span class="badge badge-live" style="font-size:0.62rem;">YOU</span>' : ''}</td>
-            <td class="num"><strong>${row.totalPoints}</strong></td>
-            <td class="num">${row.correctPredictions}</td>
-            <td class="num">${row.totalPredictions}</td>
+            <td>
+              <div class="lb-fan-cell">
+                <span class="lb-mini-avatar ${row.rank <= 3 ? `lb-avatar-${row.rank}` : ''}" aria-hidden="true">${escapeHtml(getUserInitials(row.username))}</span>
+                <strong>${escapeHtml(row.username)}</strong>
+                ${isMe ? '<span class="badge badge-live lb-you-chip">YOU</span>' : ''}
+              </div>
+            </td>
+            <td class="num"><strong class="lb-pts-val">${row.totalPoints}</strong></td>
+            <td class="num">${correct}</td>
+            <td class="num text-secondary">${total}</td>
+            <td class="num">
+              <div class="lb-acc-cell">
+                <span class="mono">${accuracy}%</span>
+                <div class="lb-acc-track" aria-hidden="true"><div class="lb-acc-fill" style="width:${accuracy}%"></div></div>
+              </div>
+            </td>
           </tr>
         `;
       }).join('');

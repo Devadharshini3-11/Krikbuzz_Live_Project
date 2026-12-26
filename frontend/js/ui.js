@@ -32,6 +32,14 @@
     return `<svg class="${classes}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
   }
 
+  function formatMatchTitle(title) {
+    const clean = String(title || '').trim();
+    if (clean === 'India AI Strikers vs Royal Challengers XI') {
+      return 'India Strikers vs Royal Challengers';
+    }
+    return clean;
+  }
+
   function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)
       .replace(/&/g, '&amp;')
@@ -149,12 +157,21 @@
       ? `<a href="/admin.html" class="nav-link ${activePage === 'admin' ? 'active' : ''}">${icon('shield', 'icon-sm')}<span>Admin</span></a>`
       : '';
 
+    const brandMark = activePage === 'home'
+      ? `<svg class="brand-ball-icon" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+           <circle cx="16" cy="16" r="14" fill="#10b981" stroke="rgba(236, 253, 245, 0.25)" stroke-width="1"/>
+           <path d="M8.5 7.5 C15 11.5, 18.5 18, 23.5 24.5" fill="none" stroke="#f8fafc" stroke-width="1.8" stroke-linecap="round"/>
+           <path d="M6.8 10.6 C12.8 14.2, 16.2 20.5, 20.8 26.2" fill="none" stroke="#ecfdf5" stroke-width="1.25" stroke-dasharray="2.1 2.2" stroke-linecap="round" opacity="0.92"/>
+           <path d="M11.2 5.8 C17 9.8, 20.6 15.8, 25.2 21.8" fill="none" stroke="#ecfdf5" stroke-width="1.25" stroke-dasharray="2.1 2.2" stroke-linecap="round" opacity="0.92"/>
+         </svg>`
+      : `<img src="/assets/favicon.svg" alt="" width="28" height="28">`;
+
     mount.innerHTML = `
       <header class="site-header">
         <div class="container header-inner">
           <div class="header-left">
             <a href="/index.html" class="brand" aria-label="Krikbuzz Live Home">
-              <img src="/assets/favicon.svg" alt="" width="28" height="28">
+              ${brandMark}
               <span>KRIKBUZZ <span class="brand-live">LIVE</span></span>
             </a>
             <nav class="nav-links" aria-label="Main navigation">
@@ -201,6 +218,7 @@
 
   window.KrikUI = {
     icon,
+    formatMatchTitle,
     escapeHtml,
     teamCode,
     renderTeamCrest,
