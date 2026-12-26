@@ -162,3 +162,198 @@ describe('Gemini AI fallbacks, grounding & moderation', () => {
     );
   });
 });
+
+describe('OpenRouter AI provider (mocked fetch — zero live API calls)', () => {
+  const config = require('../config/env');
+  let origFetch;
+  let origOr;
+  let origGemini;
+
+  beforeEach(() => {
+    origFetch = global.fetch;
+    origOr = { ...config.openrouter };
+    origGemini = { ...config.gemini };
+    geminiService.resetAiRuntimeState();
+    config.openrouter.apiKey = 'test-or-placeholder-key';
+    config.openrouter.model = 'openrouter/free';
+    config.openrouter.baseUrl = 'https://openrouter.ai/api/v1';
+    config.openrouter.commentaryMinIntervalMs = 15000;
+    config.openrouter.cooldownMs = 60000;
+    config.gemini.apiKey = 'test-gemini-placeholder-key';
+  });
+
+  function restoreEnv() {
+    global.fetch = origFetch;
+    Object.assign(config.openrouter, origOr);
+    Object.assign(config.gemini, origGemini);
+    geminiService.resetAiRuntimeState();
+  }
+
+  it('prioritizes OpenRouter over Gemini when both keys are configured', () => {
+    try {
+      assert.equal(geminiService.getActiveProvider(), 'openrouter');
+      assert.equal(geminiService.getActiveModel(), 'openrouter/free');
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('calls /chat/completions for key deliveries and throttles routine/rapid balls', async () => {
+    const calls = [];
+    global.fetch = async (url, opts) => {
+      calls.push({ url, body: JSON.parse(opts.body), auth: opts.headers.Authorization });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: 'FOUR! A. Sharma drives M. Siraj cleanly to the rope.' } }],
+        }),
+      };
+    };
+
+    try {
+      // Routine dot ball must NOT trigger an API call
+      const dotRes = await geminiService.generateBallCommentary({
+        seq: 1, innings: 1, over: 1, ball: 1, batter: 'A. Sharma', bowler: 'M. Siraj',
+        runs: 0, extras: 0, extraType: 'none', totalRuns: 0, isLegal: true, wicket: false, wicketType: null,
+      });
+      assert.equal(dotRes.source, 'fallback');
+      assert.equal(calls.length, 0);
+
+      // Boundary ball DOES trigger OpenRouter
+      const fourRes = await geminiService.generateBallCommentary({
+        seq: 2, innings: 1, over: 1, ball: 2, batter: 'A. Sharma', bowler: 'M. Siraj',
+        runs: 4, extras: 0, extraType: 'none', totalRuns: 4, isLegal: true, wicket: false, wicketType: null,
+      });
+      assert.equal(fourRes.source, 'openrouter');
+      assert.match(fourRes.commentary, /FOUR/);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+      assert.equal(calls[0].body.model, 'openrouter/free');
+      assert.equal(calls[0].auth, 'Bearer test-or-placeholder-key');
+
+      // Immediate second boundary within min interval is throttled to fallback
+      const sixRes = await geminiService.generateBallCommentary({
+        seq: 3, innings: 1, over: 1, ball: 3, batter: 'A. Sharma', bowler: 'M. Siraj',
+        runs: 6, extras: 0, extraType: 'none', totalRuns: 6, isLegal: true, wicket: false, wicketType: null,
+      });
+      assert.equal(sixRes.source, 'fallback');
+      assert.equal(calls.length, 1);
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('activates rate-limit cooldown on HTTP 429 and falls back safely without retrying paid models', async () => {
+    let fetchCount = 0;
+    global.fetch = async () => {
+      fetchCount += 1;
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: (name) => (name.toLowerCase() === 'retry-after' ? '30' : null) },
+      };
+    };
+
+    try {
+      const res1 = await geminiService.generateBallCommentary({
+        seq: 4, innings: 1, over: 1, ball: 4, batter: 'A. Sharma', bowler: 'M. Siraj',
+        runs: 0, extras: 0, extraType: 'none', totalRuns: 0, isLegal: true, wicket: true, wicketType: 'bowled',
+      });
+      assert.equal(res1.source, 'fallback');
+      assert.equal(fetchCount, 1);
+      assert.equal(geminiService.isOpenRouterInCooldown(), true);
+
+      // Next call during cooldown skips HTTP completely
+      const res2 = await geminiService.answerMatchQuestion('Summarize momentum so far', {
+        match: {
+          id: 'demo', title: 'Demo', status: 'live', currentInnings: 1, oversLimit: 5, lastSeq: 4,
+          scoreboard: { battingTeam: 'A', bowlingTeam: 'B', runs: 10, wickets: 1, overs: '0.4', runRate: 15, extras: 0, fours: 1, sixes: 0, lastCompletedOver: null, chase: null },
+        },
+        allBatters: [], allBowlers: [], topScorer: null, topWicketTaker: null, lastBoundary: null, lastWicket: null, overs: [],
+      });
+      assert.equal(res2.answer, geminiService.INSUFFICIENT_DATA_MSG);
+      assert.equal(res2.source, 'fallback');
+      assert.equal(fetchCount, 1);
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('supports mocked OpenRouter innings summary with 3 highlights and caching', async () => {
+    let fetchCount = 0;
+    global.fetch = async () => {
+      fetchCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                highlights: [
+                  'India AI Strikers scored 42/2 in 5.0 overs.',
+                  'A. Sharma led the batting with 24 off 12 balls.',
+                  'M. Siraj claimed 2/14 in 2.0 overs.',
+                ],
+              }),
+            },
+          }],
+        }),
+      };
+    };
+
+    const stats = {
+      match: {
+        id: 'demo', matchCycle: 1, currentInnings: 1, lastSeq: 30,
+        innings: [{
+          inningsNumber: 1, battingTeam: 'India AI Strikers', bowlingTeam: 'Royal Challengers XI',
+          status: 'completed', totalRuns: 42, wickets: 2, overs: '5.0', runRate: 8.4,
+          fours: 3, sixes: 2, totalExtras: 2, targetRuns: null,
+        }],
+      },
+      allBatters: [{ name: 'A. Sharma', innings: 1, runs: 24, balls: 12, fours: 2, sixes: 2 }],
+      allBowlers: [{ name: 'M. Siraj', innings: 1, wickets: 2, runsConceded: 14, overs: '2.0', economy: 7 }],
+      overs: [],
+    };
+
+    try {
+      const first = await geminiService.generateInningsSummary(stats, 1);
+      assert.equal(first.source, 'openrouter');
+      assert.equal(first.highlights.length, 3);
+      assert.equal(fetchCount, 1);
+
+      // Repeated call uses cache
+      const second = await geminiService.generateInningsSummary(stats, 1);
+      assert.equal(second.source, 'openrouter');
+      assert.equal(fetchCount, 1);
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('moderates chat via OpenRouter JSON response and redacts secrets in error messages', async () => {
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '{"allowed": false, "reason": "Inappropriate content"}' } }],
+      }),
+    });
+
+    try {
+      const mod = await geminiService.moderateChatMessage('Borderline rude message');
+      assert.equal(mod.allowed, false);
+      assert.equal(mod.source, 'openrouter');
+
+      const sanitized = geminiService.sanitizeErrorMessage(
+        new Error('Failed with Bearer test-or-placeholder-key and ?key=test-gemini-placeholder-key')
+      );
+      assert.ok(!sanitized.includes('test-or-placeholder-key'));
+      assert.ok(!sanitized.includes('test-gemini-placeholder-key'));
+      assert.match(sanitized, /\[REDACTED\]/);
+    } finally {
+      restoreEnv();
+    }
+  });
+});

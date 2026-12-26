@@ -99,7 +99,11 @@ async function startServer({ startSimulator = config.simulator.autoStart, initDb
   console.log('  Krikbuzz Live Server Running');
   console.log(`  URL:       http://localhost:${config.port}`);
   console.log(`  WebSocket: ws://localhost:${config.port}/ws?matchId=${config.simulator.matchId}`);
-  console.log(`  Gemini AI: ${geminiService.isGeminiConfigured() ? `enabled (${config.gemini.model})` : 'not set (safe fallback mode)'}`);
+  const aiStatus = geminiService.getAiStatus();
+  const aiLabel = aiStatus.provider === 'fallback'
+    ? 'not set (safe fallback mode)'
+    : `${aiStatus.provider} (${aiStatus.model})`;
+  console.log(`  AI Mode:   ${aiLabel}`);
   console.log('===============================================');
 
   if (startSimulator) {

@@ -28,9 +28,10 @@
     document.getElementById('kpi-ws-clients').textContent = String(data.websocket.totalClients);
     document.getElementById('kpi-last-seq').textContent = `Last seq #${data.match.lastSeq}`;
     document.getElementById('kpi-users').textContent = String(data.metrics.totalUsers);
-    document.getElementById('kpi-ai-mode').textContent = data.ai.geminiConfigured
-      ? `Gemini: ${data.ai.model}`
-      : 'AI: Safe Fallback Mode';
+    const aiLabel = data.ai.provider === 'openrouter'
+      ? `OpenRouter: ${data.ai.model}${data.ai.inCooldown ? ' (cooldown)' : ''}`
+      : (data.ai.geminiConfigured ? `Gemini: ${data.ai.model}` : 'AI: Safe Fallback Mode');
+    document.getElementById('kpi-ai-mode').textContent = aiLabel;
 
     const details = [
       ['Match ID', data.match.id],

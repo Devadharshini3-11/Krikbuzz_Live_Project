@@ -250,7 +250,7 @@
       const commText = b.commentary
         ? escapeHtml(b.commentary)
         : '<span class="text-muted">Generating commentary...</span>';
-      const srcBadge = b.commentarySource === 'gemini'
+      const srcBadge = b.commentarySource === 'openrouter' || b.commentarySource === 'gemini'
         ? '<span class="badge badge-ai" style="font-size:0.62rem;padding:0.08rem 0.38rem;">AI</span>'
         : '';
 

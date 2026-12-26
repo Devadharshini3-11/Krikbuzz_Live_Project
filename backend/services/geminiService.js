@@ -14,6 +14,30 @@ const BLOCKED_PATTERNS = [
   /\b(cheat\s+fix|match\s+is\s+rigged\s+scam|send\s+otp|share\s+password)\b/i,
 ];
 
+// Rate-limit & caching state for free-tier protection
+let openrouterCooldownUntil = 0;
+let lastCommentaryCallAt = 0;
+const inningsSummaryCache = new Map();
+
+function sanitizeErrorMessage(err) {
+  let msg = err && err.message ? String(err.message) : String(err || 'Unknown AI error');
+  if (config.openrouter.apiKey) {
+    msg = msg.split(config.openrouter.apiKey).join('[REDACTED]');
+  }
+  if (config.gemini.apiKey) {
+    msg = msg.split(config.gemini.apiKey).join('[REDACTED]');
+  }
+  msg = msg.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+  msg = msg.replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+  return msg.slice(0, 240);
+}
+
+function resetAiRuntimeState() {
+  openrouterCooldownUntil = 0;
+  lastCommentaryCallAt = 0;
+  inningsSummaryCache.clear();
+}
+
 function normalizeForSafety(text) {
   return String(text || '')
     .toLowerCase()
@@ -46,8 +70,143 @@ function runLocalModeration(text) {
   };
 }
 
+function isOpenRouterConfigured() {
+  return Boolean(config.openrouter && config.openrouter.apiKey);
+}
+
 function isGeminiConfigured() {
-  return Boolean(config.gemini.apiKey);
+  return Boolean(config.gemini && config.gemini.apiKey);
+}
+
+function getActiveProvider() {
+  if (isOpenRouterConfigured()) return 'openrouter';
+  if (isGeminiConfigured()) return 'gemini';
+  return 'fallback';
+}
+
+function getActiveModel() {
+  const provider = getActiveProvider();
+  if (provider === 'openrouter') return config.openrouter.model;
+  if (provider === 'gemini') return config.gemini.model;
+  return null;
+}
+
+function isOpenRouterInCooldown(nowMs = Date.now()) {
+  return nowMs < openrouterCooldownUntil;
+}
+
+function getAiStatus() {
+  const provider = getActiveProvider();
+  return {
+    provider,
+    model: getActiveModel(),
+    openrouterConfigured: isOpenRouterConfigured(),
+    geminiConfigured: isGeminiConfigured(),
+    inCooldown: provider === 'openrouter' ? isOpenRouterInCooldown() : false,
+    commentaryMinIntervalMs: config.openrouter.commentaryMinIntervalMs,
+    moderationFailClosed: config.moderation.failClosed,
+  };
+}
+
+function setOpenRouterCooldown(response, nowMs = Date.now()) {
+  const fallbackCooldown = config.openrouter.cooldownMs || 60000;
+  let durationMs = fallbackCooldown;
+
+  if (response && response.headers && typeof response.headers.get === 'function') {
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) {
+      const seconds = Number.parseFloat(retryAfter);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        durationMs = Math.min(5 * 60 * 1000, Math.max(1000, Math.round(seconds * 1000)));
+      }
+    }
+  }
+
+  openrouterCooldownUntil = nowMs + durationMs;
+}
+
+/**
+ * Extracts JSON safely even if a model wraps output in markdown fences.
+ */
+function parseJsonResponse(rawText) {
+  const trimmed = String(rawText || '').trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  return JSON.parse(candidate);
+}
+
+async function callOpenRouter(prompt, { systemInstruction = '', temperature = 0.2, maxTokens = 256, jsonMode = false } = {}) {
+  if (!isOpenRouterConfigured()) {
+    throw new Error('OPENROUTER_API_KEY is not configured.');
+  }
+  if (isOpenRouterInCooldown()) {
+    throw new Error('OpenRouter is temporarily in rate-limit cooldown.');
+  }
+
+  const endpoint = `${config.openrouter.baseUrl}/chat/completions`;
+  const messages = [];
+  if (systemInstruction) {
+    messages.push({ role: 'system', content: systemInstruction });
+  }
+  messages.push({ role: 'user', content: prompt });
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${config.openrouter.apiKey}`,
+    'X-Title': config.openrouter.appName || 'Krikbuzz Live',
+  };
+  if (config.openrouter.siteUrl) {
+    headers['HTTP-Referer'] = config.openrouter.siteUrl;
+  }
+
+  // Always use the exact configured model (never auto-switch to a paid model)
+  const body = {
+    model: config.openrouter.model,
+    messages,
+    temperature,
+    max_tokens: maxTokens,
+  };
+  if (jsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.openrouter.timeoutMs);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      if (response.status === 429 || response.status >= 500) {
+        setOpenRouterCooldown(response);
+      }
+      throw new Error(`OpenRouter API HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    const text = Array.isArray(content)
+      ? content.map((part) => (typeof part === 'string' ? part : part?.text || '')).join('').trim()
+      : (typeof content === 'string' ? content.trim() : '');
+
+    if (!text) {
+      throw new Error('OpenRouter API returned an empty response.');
+    }
+    return text;
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      setOpenRouterCooldown(null);
+      throw new Error('OpenRouter API request timed out.');
+    }
+    throw new Error(sanitizeErrorMessage(err));
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function callGemini(prompt, { systemInstruction = '', temperature = 0.2, maxOutputTokens = 256, responseMimeType = null } = {}) {
@@ -90,8 +249,7 @@ async function callGemini(prompt, { systemInstruction = '', temperature = 0.2, m
     });
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      throw new Error(`Gemini API HTTP ${response.status}: ${errText.slice(0, 200)}`);
+      throw new Error(`Gemini API HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -100,9 +258,63 @@ async function callGemini(prompt, { systemInstruction = '', temperature = 0.2, m
       throw new Error('Gemini API returned an empty response.');
     }
     return text.trim();
+  } catch (err) {
+    throw new Error(sanitizeErrorMessage(err));
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Unified provider dispatcher: prioritizes OpenRouter, falls back to Gemini if configured.
+ * Never switches OpenRouter to a different/paid model automatically.
+ */
+async function callActiveProvider(prompt, { systemInstruction = '', temperature = 0.2, maxTokens = 256, jsonMode = false } = {}) {
+  const provider = getActiveProvider();
+  if (provider === 'openrouter') {
+    const text = await callOpenRouter(prompt, { systemInstruction, temperature, maxTokens, jsonMode });
+    return { text, source: 'openrouter' };
+  }
+  if (provider === 'gemini') {
+    const text = await callGemini(prompt, {
+      systemInstruction,
+      temperature,
+      maxOutputTokens: maxTokens,
+      responseMimeType: jsonMode ? 'application/json' : null,
+    });
+    return { text, source: 'gemini' };
+  }
+  throw new Error('No AI provider is configured.');
+}
+
+/**
+ * Decides whether a delivery warrants a live AI commentary call.
+ * Protects free-model rate limits by reserving API calls for key events
+ * (wickets, boundaries, no-balls) and enforcing a minimum cooldown interval.
+ */
+function shouldUseAiForCommentary(ball, nowMs = Date.now()) {
+  if (!ball) return false;
+  const provider = getActiveProvider();
+  if (provider === 'fallback') return false;
+  if (provider === 'openrouter' && isOpenRouterInCooldown(nowMs)) return false;
+
+  const isKeyEvent = Boolean(
+    ball.wicket ||
+    Number(ball.runs) === 4 ||
+    Number(ball.runs) === 6 ||
+    ball.extraType === 'no_ball'
+  );
+  if (!isKeyEvent) return false;
+
+  const minInterval = provider === 'openrouter'
+    ? config.openrouter.commentaryMinIntervalMs
+    : 0;
+
+  if (minInterval > 0 && nowMs - lastCommentaryCallAt < minInterval) {
+    return false;
+  }
+
+  return true;
 }
 
 /**
@@ -174,12 +386,15 @@ function generateFallbackCommentary(ball) {
 }
 
 async function generateBallCommentary(ball, scoreContext = null) {
-  if (!isGeminiConfigured()) {
+  const nowMs = Date.now();
+  if (!shouldUseAiForCommentary(ball, nowMs)) {
     return {
       commentary: generateFallbackCommentary(ball),
       source: 'fallback',
     };
   }
+
+  lastCommentaryCallAt = nowMs;
 
   try {
     const facts = {
@@ -200,13 +415,13 @@ async function generateBallCommentary(ball, scoreContext = null) {
         : null,
     };
 
-    const text = await callGemini(
+    const { text, source } = await callActiveProvider(
       `Write ONE short, energetic cricket commentary sentence (max 22 words) describing ONLY this delivery:\n${JSON.stringify(facts)}`,
       {
         systemInstruction:
           'You are a concise live cricket commentator. Use ONLY the exact names, runs, extras, and wicket facts provided. Do NOT invent shots not implied, extra events, crowd stories, records, or player statistics. Output plain text only.',
         temperature: 0.4,
-        maxOutputTokens: 80,
+        maxTokens: 80,
       }
     );
 
@@ -217,10 +432,10 @@ async function generateBallCommentary(ball, scoreContext = null) {
 
     return {
       commentary: clean,
-      source: 'gemini',
+      source,
     };
   } catch (err) {
-    console.warn(`[gemini] Commentary fallback used for seq=${ball.seq}: ${err.message}`);
+    console.warn(`[ai] Commentary fallback used for seq=${ball.seq}: ${sanitizeErrorMessage(err)}`);
     return {
       commentary: generateFallbackCommentary(ball),
       source: 'fallback',
@@ -230,7 +445,7 @@ async function generateBallCommentary(ball, scoreContext = null) {
 
 /**
  * Deterministic SQL-backed answers for straightforward statistical queries.
- * Returns null if the question needs broader natural-language reasoning via Gemini.
+ * Returns null if the question needs broader natural-language reasoning via AI.
  */
 function tryDeterministicAnswer(question, stats) {
   const q = String(question || '').toLowerCase().trim();
@@ -332,8 +547,9 @@ async function answerMatchQuestion(question, groundedStats) {
     };
   }
 
-  // Step 2: Nuanced questions go to Gemini with strict grounding context
-  if (!isGeminiConfigured()) {
+  // Step 2: Nuanced questions go to active AI provider with strict grounding context
+  const provider = getActiveProvider();
+  if (provider === 'fallback' || (provider === 'openrouter' && isOpenRouterInCooldown())) {
     return {
       answer: INSUFFICIENT_DATA_MSG,
       source: 'fallback',
@@ -369,23 +585,168 @@ async function answerMatchQuestion(question, groundedStats) {
   };
 
   try {
-    const answer = await callGemini(
+    const { text, source } = await callActiveProvider(
       `Question: ${cleanQuestion}\n\nVerified Match Database Data:\n${JSON.stringify(contextPayload)}`,
       {
         systemInstruction:
           `You are Krikbuzz Live's factual match assistant. Answer concisely using ONLY the verified database JSON provided. Never invent, extrapolate, or override any statistic, player, event, or external fact. If the provided JSON does not contain enough information to answer the question, respond with EXACTLY: "${INSUFFICIENT_DATA_MSG}"`,
         temperature: 0.1,
-        maxOutputTokens: 200,
+        maxTokens: 200,
       }
     );
     return {
-      answer: answer || INSUFFICIENT_DATA_MSG,
-      source: 'gemini',
+      answer: text || INSUFFICIENT_DATA_MSG,
+      source,
     };
   } catch (err) {
-    console.warn(`[gemini] Ask-the-match fallback: ${err.message}`);
+    console.warn(`[ai] Ask-the-match fallback: ${sanitizeErrorMessage(err)}`);
     return {
       answer: INSUFFICIENT_DATA_MSG,
+      source: 'fallback',
+    };
+  }
+}
+
+/**
+ * Builds 3 deterministic, DB-grounded highlights for an innings.
+ */
+function buildFallbackInningsSummary(groundedStats, inningsNumber) {
+  const inningsList = (groundedStats && groundedStats.match && groundedStats.match.innings) || [];
+  const inn = inningsList.find((item) => Number(item.inningsNumber) === Number(inningsNumber)) || inningsList[0];
+
+  if (!inn) {
+    return [
+      'No innings data is currently available in the database.',
+      'Play will begin automatically when the live simulator posts deliveries.',
+      'Check back once balls have been bowled for full statistical highlights.',
+    ];
+  }
+
+  const batters = (groundedStats.allBatters || [])
+    .filter((b) => Number(b.innings) === Number(inn.inningsNumber));
+  const bowlers = (groundedStats.allBowlers || [])
+    .filter((b) => Number(b.innings) === Number(inn.inningsNumber));
+
+  const topBat = batters[0];
+  const topBowl = bowlers[0];
+
+  const h1 = `${inn.battingTeam} posted ${inn.totalRuns}/${inn.wickets} in ${inn.overs} overs (RR ${Number(inn.runRate || 0).toFixed(2)}), with ${inn.fours} four(s), ${inn.sixes} six(es), and ${inn.totalExtras} extra(s).`;
+  const h2 = topBat
+    ? `Top batting effort: ${topBat.name} scored ${topBat.runs} run(s) off ${topBat.balls} ball(s) (${topBat.fours}x4, ${topBat.sixes}x6).`
+    : 'No batter statistics have been recorded yet in this innings.';
+  const h3 = topBowl
+    ? `Leading bowler: ${topBowl.name} returned figures of ${topBowl.wickets}/${topBowl.runsConceded} in ${topBowl.overs} overs (economy ${Number(topBowl.economy || 0).toFixed(2)}).`
+    : 'No bowler statistics have been recorded yet in this innings.';
+
+  return [h1, h2, h3];
+}
+
+/**
+ * Generates an innings summary with exactly 3 highlights.
+ * Results are cached per match cycle, innings, and status to protect free-tier rate limits.
+ */
+async function generateInningsSummary(groundedStats, inningsNumber = null) {
+  const match = groundedStats && groundedStats.match;
+  if (!match) {
+    return {
+      innings: 1,
+      highlights: buildFallbackInningsSummary(groundedStats, 1),
+      source: 'fallback',
+    };
+  }
+
+  const targetInnings = Number.parseInt(inningsNumber, 10) || Number(match.currentInnings || 1);
+  const inn = (match.innings || []).find((item) => Number(item.inningsNumber) === targetInnings);
+  const cacheKey = `${match.id}:${match.matchCycle}:${targetInnings}:${match.lastSeq}:${inn ? inn.status : 'none'}`;
+  const cached = inningsSummaryCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const fallbackHighlights = buildFallbackInningsSummary(groundedStats, targetInnings);
+  const provider = getActiveProvider();
+  if (!inn || provider === 'fallback' || (provider === 'openrouter' && isOpenRouterInCooldown())) {
+    return {
+      innings: targetInnings,
+      battingTeam: inn ? inn.battingTeam : null,
+      bowlingTeam: inn ? inn.bowlingTeam : null,
+      status: inn ? inn.status : null,
+      highlights: fallbackHighlights,
+      source: 'fallback',
+    };
+  }
+
+  const inningsBatters = (groundedStats.allBatters || [])
+    .filter((b) => Number(b.innings) === targetInnings)
+    .slice(0, 6);
+  const inningsBowlers = (groundedStats.allBowlers || [])
+    .filter((b) => Number(b.innings) === targetInnings)
+    .slice(0, 5);
+  const inningsOvers = (groundedStats.overs || [])
+    .filter((o) => Number(o.innings) === targetInnings);
+
+  const facts = {
+    innings: targetInnings,
+    battingTeam: inn.battingTeam,
+    bowlingTeam: inn.bowlingTeam,
+    status: inn.status,
+    totalRuns: inn.totalRuns,
+    wickets: inn.wickets,
+    overs: inn.overs,
+    runRate: inn.runRate,
+    extras: inn.totalExtras,
+    fours: inn.fours,
+    sixes: inn.sixes,
+    targetRuns: inn.targetRuns,
+    topBatters: inningsBatters,
+    topBowlers: inningsBowlers,
+    oversBreakdown: inningsOvers,
+  };
+
+  try {
+    const { text, source } = await callActiveProvider(
+      `Summarize this cricket innings in EXACTLY 3 concise factual highlights using ONLY the JSON data below.\nReturn ONLY valid JSON: {"highlights": ["...", "...", "..."]}\n\n${JSON.stringify(facts)}`,
+      {
+        systemInstruction:
+          'You are a factual cricket analyst. Output ONLY valid JSON with a "highlights" array of exactly 3 short sentences. Use ONLY numbers, teams, and player names from the provided JSON. Never invent stats or events.',
+        temperature: 0.2,
+        maxTokens: 220,
+        jsonMode: true,
+      }
+    );
+
+    const parsed = parseJsonResponse(text);
+    const highlights = Array.isArray(parsed && parsed.highlights)
+      ? parsed.highlights.map((h) => String(h || '').trim()).filter(Boolean).slice(0, 3)
+      : [];
+
+    if (highlights.length !== 3) {
+      throw new Error('Innings summary did not return 3 highlights.');
+    }
+
+    const result = {
+      innings: targetInnings,
+      battingTeam: inn.battingTeam,
+      bowlingTeam: inn.bowlingTeam,
+      status: inn.status,
+      highlights,
+      source,
+    };
+
+    if (inningsSummaryCache.size > 50) {
+      const oldestKey = inningsSummaryCache.keys().next().value;
+      inningsSummaryCache.delete(oldestKey);
+    }
+    inningsSummaryCache.set(cacheKey, result);
+    return result;
+  } catch (err) {
+    console.warn(`[ai] Innings summary fallback: ${sanitizeErrorMessage(err)}`);
+    return {
+      innings: targetInnings,
+      battingTeam: inn.battingTeam,
+      bowlingTeam: inn.bowlingTeam,
+      status: inn.status,
+      highlights: fallbackHighlights,
       source: 'fallback',
     };
   }
@@ -400,7 +761,8 @@ async function moderateChatMessage(text) {
     return localResult;
   }
 
-  if (!isGeminiConfigured()) {
+  const provider = getActiveProvider();
+  if (provider === 'fallback' || (provider === 'openrouter' && isOpenRouterInCooldown())) {
     if (config.moderation.failClosed) {
       return {
         allowed: false,
@@ -413,18 +775,18 @@ async function moderateChatMessage(text) {
   }
 
   try {
-    const raw = await callGemini(
+    const { text: raw, source } = await callActiveProvider(
       `Classify whether the following live cricket fan chat message is safe to display publicly. Flag hate speech, slurs, harassment, threats, sexual/explicit content, severe profanity, doxxing, or spam/scams. Allow normal sports banter and excitement (e.g., "What a shot!", "Bowling is tough today", "Go Strikers!").\n\nReturn ONLY JSON: {"allowed": true|false, "reason": "short reason"}\n\nMessage: ${JSON.stringify(String(text))}`,
       {
         systemInstruction:
           'You are a strict content moderation classifier for a family-friendly sports fan chat. Output valid JSON only.',
         temperature: 0,
-        maxOutputTokens: 100,
-        responseMimeType: 'application/json',
+        maxTokens: 100,
+        jsonMode: true,
       }
     );
 
-    const parsed = JSON.parse(raw);
+    const parsed = parseJsonResponse(raw);
     if (typeof parsed.allowed !== 'boolean') {
       throw new Error('Moderation JSON missing boolean "allowed".');
     }
@@ -432,10 +794,10 @@ async function moderateChatMessage(text) {
     return {
       allowed: parsed.allowed,
       reason: parsed.allowed ? null : (parsed.reason || 'Message violates community safety guidelines.'),
-      source: 'gemini',
+      source,
     };
   } catch (err) {
-    console.warn(`[gemini] Moderation fallback triggered: ${err.message}`);
+    console.warn(`[ai] Moderation fallback triggered: ${sanitizeErrorMessage(err)}`);
     if (config.moderation.failClosed) {
       return {
         allowed: false,
@@ -450,11 +812,21 @@ async function moderateChatMessage(text) {
 
 module.exports = {
   INSUFFICIENT_DATA_MSG,
+  isOpenRouterConfigured,
   isGeminiConfigured,
+  getActiveProvider,
+  getActiveModel,
+  getAiStatus,
+  isOpenRouterInCooldown,
+  shouldUseAiForCommentary,
+  sanitizeErrorMessage,
+  resetAiRuntimeState,
   generateFallbackCommentary,
   generateBallCommentary,
   tryDeterministicAnswer,
   answerMatchQuestion,
+  buildFallbackInningsSummary,
+  generateInningsSummary,
   runLocalModeration,
   moderateChatMessage,
 };

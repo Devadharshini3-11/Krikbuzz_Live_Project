@@ -29,6 +29,28 @@ async function askMatch(req, res, next) {
   }
 }
 
+async function getInningsSummary(req, res, next) {
+  try {
+    const rawInnings = req.query.innings;
+    let inningsNumber = null;
+    if (rawInnings !== undefined && rawInnings !== '') {
+      const parsed = Number.parseInt(rawInnings, 10);
+      if (parsed !== 1 && parsed !== 2) {
+        return next(new AppError('Query parameter "innings" must be 1 or 2.', 400, 'INVALID_INNINGS'));
+      }
+      inningsNumber = parsed;
+    }
+
+    const groundedStats = await matchService.getGroundedMatchStats(req.params.id);
+    const summary = await geminiService.generateInningsSummary(groundedStats, inningsNumber);
+
+    return res.status(200).json({ summary });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   askMatch,
+  getInningsSummary,
 };

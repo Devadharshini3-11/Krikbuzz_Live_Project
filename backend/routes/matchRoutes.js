@@ -26,8 +26,9 @@ router.get('/:id/leaderboard', predictionController.getLeaderboard);
 router.get('/:id/chat', chatController.getMessages);
 router.post('/:id/chat', authenticate, chatController.postMessage);
 
-// AI Ask the Match
+// AI Ask the Match & Innings Summary
 router.post('/:id/ask', askAiLimiter, aiController.askMatch);
+router.get('/:id/summary', askAiLimiter, aiController.getInningsSummary);
 
 // Admin Simulation Control
 router.post('/:id/simulate', authenticate, requireRole('admin'), adminController.simulate);

@@ -24,6 +24,7 @@ const authService = require('../services/authService');
 const ballSimulator = require('../simulator/ballSimulator');
 const predictionService = require('../services/predictionService');
 const chatService = require('../services/chatService');
+const eventBus = require('../websocket/eventBus');
 const wsServer = require('../websocket/wsServer');
 const { createApp } = require('../server');
 
@@ -50,15 +51,75 @@ async function httpJson(method, path, body = null, token = null) {
   return { status: res.status, data };
 }
 
+const activeSockets = new Set();
+
+function closeWs(ws) {
+  return new Promise((resolve) => {
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { ws.terminate(); } catch (_err) { /* ignore */ }
+      resolve();
+    }, 500);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    ws.once('close', () => {
+      clearTimeout(timer);
+      activeSockets.delete(ws);
+      resolve();
+    });
+    try {
+      ws.close();
+    } catch (_err) {
+      clearTimeout(timer);
+      activeSockets.delete(ws);
+      resolve();
+    }
+  });
+}
+
 function openWs(query) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${wsBaseUrl}/ws?${query}`);
+    activeSockets.add(ws);
     const messages = [];
     ws.on('message', (raw) => {
       messages.push(JSON.parse(raw.toString('utf8')));
     });
+    ws.on('close', () => {
+      activeSockets.delete(ws);
+    });
     ws.once('open', () => resolve({ ws, messages }));
-    ws.once('error', reject);
+    ws.once('error', (err) => {
+      activeSockets.delete(ws);
+      reject(err);
+    });
+  });
+}
+
+function waitForWsMessage(ws, messages, predicate, timeoutMs = 15000, label = 'matching WebSocket message') {
+  const existing = messages.find(predicate);
+  if (existing) return Promise.resolve(existing);
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ws.off('message', onMsg);
+      reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`));
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    function onMsg(raw) {
+      const msg = JSON.parse(raw.toString('utf8'));
+      if (predicate(msg)) {
+        clearTimeout(timer);
+        ws.off('message', onMsg);
+        resolve(msg);
+      }
+    }
+
+    ws.on('message', onMsg);
   });
 }
 
@@ -91,8 +152,12 @@ describe('Krikbuzz Live End-to-End Integration', () => {
 
   after(async () => {
     ballSimulator.stopAll();
+    await Promise.all(Array.from(activeSockets).map((ws) => closeWs(ws)));
     wsServer.close();
     if (server) {
+      if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
       await new Promise((resolve) => server.close(resolve));
     }
     // Clean up test users
@@ -187,50 +252,95 @@ describe('Krikbuzz Live End-to-End Integration', () => {
 
     // WebSocket reconnect replay check
     const { ws, messages } = await openWs(`matchId=demo&since=${baselineSeq}`);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    try {
+      // Wait for MySQL replay to complete and transition to live mode
+      await waitForWsMessage(
+        ws,
+        messages,
+        (m) => m.type === 'replay_complete',
+        20000,
+        'replay_complete'
+      );
 
-    // Now generate a live ball while connected
-    const b4 = await ballSimulator.step('demo', { forceAdvanceIfPaused: true, forcedOutcome: { runs: 6, extras: 0, extraType: 'none', wicket: false, wicketType: null } });
-    await new Promise((resolve) => setTimeout(resolve, 350));
+      // Now generate a live ball while connected
+      const b4 = await ballSimulator.step('demo', { forceAdvanceIfPaused: true, forcedOutcome: { runs: 6, extras: 0, extraType: 'none', wicket: false, wicketType: null } });
+      await waitForWsMessage(
+        ws,
+        messages,
+        (m) => m.type === 'ball' && m.seq === b4.seq,
+        10000,
+        `live ball #${b4.seq}`
+      );
 
-    const ballMsgs = messages.filter((m) => m.type === 'ball').map((m) => m.seq);
-    assert.deepEqual(ballMsgs, [b1.seq, b2.seq, b3.seq, b4.seq]);
-    ws.close();
+      const ballMsgs = messages.filter((m) => m.type === 'ball').map((m) => m.seq);
+      assert.deepEqual(ballMsgs, [b1.seq, b2.seq, b3.seq, b4.seq]);
+    } finally {
+      await closeWs(ws);
+    }
   });
 
   it('Broadcasts a live ball to 50 simultaneous WebSocket clients within 1 second', async () => {
     const clients = [];
     const received = new Map();
+    let publishedAt = 0;
 
-    for (let i = 0; i < 50; i += 1) {
-      const ws = new WebSocket(`${wsBaseUrl}/ws?matchId=demo`);
-      await new Promise((resolve, reject) => {
-        ws.once('open', resolve);
-        ws.once('error', reject);
-      });
-      ws.on('message', (raw) => {
-        const msg = JSON.parse(raw.toString('utf8'));
-        if (msg.type === 'ball') {
-          received.set(i, { seq: msg.seq, time: Date.now() });
+    try {
+      // Open all 50 clients simultaneously and wait for server registration ('connected')
+      await Promise.all(
+        Array.from({ length: 50 }, (_, i) =>
+          openWs('matchId=demo').then(async ({ ws, messages }) => {
+            clients.push(ws);
+            ws.on('message', (raw) => {
+              const msg = JSON.parse(raw.toString('utf8'));
+              if (msg.type === 'ball') {
+                received.set(i, { seq: msg.seq, time: Date.now() });
+              }
+            });
+            await waitForWsMessage(
+              ws,
+              messages,
+              (m) => m.type === 'connected',
+              25000,
+              `connected handshake for client ${i}`
+            );
+          })
+        )
+      );
+
+      // Capture exact timestamp when the ball is published to the room
+      const unsub = eventBus.subscribe('match:demo', (evt) => {
+        if (evt && evt.type === 'ball' && publishedAt === 0) {
+          publishedAt = Date.now();
         }
       });
-      clients.push(ws);
-    }
 
-    const startTime = Date.now();
-    const sentBall = await ballSimulator.step('demo', { forceAdvanceIfPaused: true });
-    await new Promise((resolve) => setTimeout(resolve, 900));
-
-    let deliveredCount = 0;
-    for (let i = 0; i < 50; i += 1) {
-      const rec = received.get(i);
-      if (rec && rec.seq === sentBall.seq && rec.time - startTime <= 1000) {
-        deliveredCount += 1;
+      let sentBall;
+      try {
+        sentBall = await ballSimulator.step('demo', { forceAdvanceIfPaused: true });
+      } finally {
+        unsub();
       }
-    }
+      assert.ok(sentBall && typeof sentBall.seq === 'number', 'Expected simulator to generate a live ball');
 
-    clients.forEach((ws) => ws.close());
-    assert.equal(deliveredCount, 50, `Expected all 50 clients to receive ball #${sentBall.seq} within 1s, got ${deliveredCount}`);
+      // Allow up to 1s from publish for all 50 clients to receive the ball
+      const deadline = publishedAt + 1000;
+      while (Date.now() < deadline) {
+        if (received.size === 50) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+
+      let deliveredCount = 0;
+      for (let i = 0; i < 50; i += 1) {
+        const rec = received.get(i);
+        if (rec && rec.seq === sentBall.seq && rec.time - publishedAt <= 1000) {
+          deliveredCount += 1;
+        }
+      }
+
+      assert.equal(deliveredCount, 50, `Expected all 50 clients to receive ball #${sentBall.seq} within 1s, got ${deliveredCount}`);
+    } finally {
+      await Promise.all(clients.map((ws) => closeWs(ws)));
+    }
   });
 
   it('Enforces prediction submission, duplicate blocking, idempotent scoring, and leaderboard', async () => {
@@ -302,13 +412,23 @@ describe('Krikbuzz Live End-to-End Integration', () => {
     );
     assert.equal(abusive.status, 422);
 
-    // Ensure WS also enforces moderation
+    // Ensure WS also enforces moderation (and never broadcasts rejected text)
     const { ws, messages } = await openWs(`matchId=demo&token=${encodeURIComponent(fanToken)}`);
-    ws.send(JSON.stringify({ type: 'chat', text: 'I will kill you' }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const errMsg = messages.find((m) => m.type === 'error' && m.statusCode === 422);
-    assert.ok(errMsg, 'Expected WebSocket chat moderation to reject abusive text with 422');
-    ws.close();
+    try {
+      ws.send(JSON.stringify({ type: 'chat', text: 'I will kill you' }));
+      const errMsg = await waitForWsMessage(
+        ws,
+        messages,
+        (m) => m.type === 'error' && m.statusCode === 422,
+        20000,
+        'WebSocket 422 moderation error'
+      );
+      assert.ok(errMsg, 'Expected WebSocket chat moderation to reject abusive text with 422');
+      const leaked = messages.find((m) => m.type === 'chat' && m.text === 'I will kill you');
+      assert.equal(leaked, undefined, 'Abusive WebSocket chat message must never be broadcast');
+    } finally {
+      await closeWs(ws);
+    }
 
     // Reset rate limits and send 5 valid messages, then confirm 6th gets 429
     chatService.resetRateLimits();

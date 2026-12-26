@@ -20,6 +20,13 @@ function toBool(value, fallback = false) {
 const isProd = process.env.NODE_ENV === 'production';
 const dbHost = process.env.DB_HOST || '127.0.0.1';
 const isLocalDbHost = ['127.0.0.1', 'localhost', '::1'].includes(dbHost.trim().toLowerCase());
+const isTidbHost = dbHost.trim().toLowerCase().endsWith('.tidbcloud.com');
+const dbSslEnabled = toBool(process.env.DB_SSL, isTidbHost);
+const defaultCaPath = path.resolve(__dirname, '..', 'certs', 'ca.pem');
+const rawCaPath = (process.env.DB_CA_PATH || '').trim();
+const resolvedCaPath = rawCaPath
+  ? (path.isAbsolute(rawCaPath) ? rawCaPath : path.resolve(__dirname, '..', '..', rawCaPath))
+  : defaultCaPath;
 
 const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -35,11 +42,15 @@ const config = {
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'krikbuzz_live',
     connectionLimit: toInt(process.env.DB_CONNECTION_LIMIT, 15),
-    // Safe default: only enabled automatically for non-production loopback hosts.
-    // Production / remote MySQL should use TLS (`ssl`) or a pinned `serverPublicKey`.
+    ssl: {
+      enabled: dbSslEnabled,
+      caPath: resolvedCaPath,
+      rejectUnauthorized: toBool(process.env.DB_SSL_REJECT_UNAUTHORIZED, true),
+    },
+    // Safe default: only enabled automatically for non-production loopback hosts without TLS.
     allowPublicKeyRetrieval: toBool(
       process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
-      !isProd && isLocalDbHost
+      !isProd && isLocalDbHost && !dbSslEnabled
     ),
   },
 
@@ -52,6 +63,17 @@ const config = {
     name: process.env.ADMIN_NAME || 'Match Admin',
     email: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
     password: process.env.ADMIN_PASSWORD || '',
+  },
+
+  openrouter: {
+    apiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
+    model: (process.env.OPENROUTER_MODEL || 'openrouter/free').trim(),
+    baseUrl: (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, ''),
+    timeoutMs: toInt(process.env.OPENROUTER_TIMEOUT_MS, 10000),
+    commentaryMinIntervalMs: Math.max(1000, toInt(process.env.OPENROUTER_COMMENTARY_MIN_INTERVAL_MS, 15000)),
+    cooldownMs: Math.max(1000, toInt(process.env.OPENROUTER_COOLDOWN_MS, 60000)),
+    siteUrl: (process.env.OPENROUTER_SITE_URL || '').trim(),
+    appName: (process.env.OPENROUTER_APP_NAME || 'Krikbuzz Live').trim(),
   },
 
   gemini: {

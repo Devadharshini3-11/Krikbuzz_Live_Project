@@ -95,11 +95,7 @@ async function getAdminStatus(_req, res, next) {
         totalClients: wsServer.getTotalClientCount(),
         matchClients: wsServer.getRoomClientCount(matchId),
       },
-      ai: {
-        geminiConfigured: geminiService.isGeminiConfigured(),
-        model: config.gemini.model,
-        moderationFailClosed: config.moderation.failClosed,
-      },
+      ai: geminiService.getAiStatus(),
       metrics: {
         totalUsers: Number(counts.total_users || 0),
         totalBalls: Number(counts.total_balls || 0),

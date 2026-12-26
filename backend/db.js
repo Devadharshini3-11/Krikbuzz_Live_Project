@@ -7,16 +7,43 @@ const config = require('./config/env');
 
 let pool = null;
 
-function getBaseConnectionConfig() {
+function buildSslConfig() {
+  if (!config.db.ssl || !config.db.ssl.enabled) {
+    return undefined;
+  }
+
+  const caPath = config.db.ssl.caPath;
+  if (!fs.existsSync(caPath)) {
+    throw new Error(
+      `DB_SSL is enabled, but CA certificate file was not found at: ${caPath}. ` +
+      'Provide a valid path via DB_CA_PATH (e.g., backend/certs/ca.pem).'
+    );
+  }
+
   return {
+    minVersion: 'TLSv1.2',
+    rejectUnauthorized: config.db.ssl.rejectUnauthorized,
+    ca: fs.readFileSync(caPath, 'utf8'),
+  };
+}
+
+function getBaseConnectionConfig() {
+  const ssl = buildSslConfig();
+  const base = {
     host: config.db.host,
     port: config.db.port,
     user: config.db.user,
     password: config.db.password,
-    // Limited by default to non-production local loopback dev (see config/env.js).
-    // For production, prefer TLS (`ssl`) or a trusted pinned `serverPublicKey`.
-    allowPublicKeyRetrieval: config.db.allowPublicKeyRetrieval,
   };
+
+  if (ssl) {
+    base.ssl = ssl;
+  } else {
+    // Non-TLS fallback limited by default to non-production local loopback dev (see config/env.js).
+    base.allowPublicKeyRetrieval = config.db.allowPublicKeyRetrieval;
+  }
+
+  return base;
 }
 
 function createPool() {

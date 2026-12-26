@@ -495,9 +495,12 @@ class BallSimulator {
     geminiService
       .generateBallCommentary(ballEvent, scoreSnapshot)
       .then(async ({ commentary, source }) => {
+        // Map 'openrouter' into existing ENUM('pending','gemini','fallback') to avoid a schema change;
+        // the live WebSocket event still carries the exact provider name.
+        const dbSource = source === 'openrouter' || source === 'gemini' ? 'gemini' : 'fallback';
         await db.query(
           'UPDATE balls SET commentary = ?, commentary_source = ? WHERE match_id = ? AND seq = ?',
-          [commentary, source, ballEvent.matchId, ballEvent.seq]
+          [commentary, dbSource, ballEvent.matchId, ballEvent.seq]
         );
         eventBus.publish(`match:${ballEvent.matchId}`, {
           type: 'commentary',

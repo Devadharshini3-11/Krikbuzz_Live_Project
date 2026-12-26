@@ -33,7 +33,46 @@ class MatchWebSocketServer {
     this.wss = null;
     this.rooms = new Map(); // matchId -> Set<clientState>
     this.roomUnsubscribers = new Map(); // matchId -> unsubscribe fn
+    this.matchStateCache = new Map(); // matchId -> { state, expiresAt }
+    this.inFlightMatchState = new Map(); // matchId -> Promise<matchState>
     this.heartbeatTimer = null;
+  }
+
+  /**
+   * Coalesces concurrent handshake snapshot reads so N simultaneous WS clients
+   * issue 1 DB query instead of N * 6 queries (crucial with remote cloud DBs like TiDB).
+   * Historical replay (?since=N) always queries MySQL directly via getBallsSince().
+   */
+  async getCachedMatchState(matchId) {
+    const now = Date.now();
+    const cached = this.matchStateCache.get(matchId);
+    if (cached && cached.expiresAt > now) {
+      return cached.state;
+    }
+
+    const inFlight = this.inFlightMatchState.get(matchId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const promise = matchService.getMatchState(matchId)
+      .then((state) => {
+        this.matchStateCache.set(matchId, {
+          state,
+          expiresAt: Date.now() + 2000,
+        });
+        return state;
+      })
+      .finally(() => {
+        this.inFlightMatchState.delete(matchId);
+      });
+
+    this.inFlightMatchState.set(matchId, promise);
+    return promise;
+  }
+
+  invalidateMatchStateCache(matchId) {
+    this.matchStateCache.delete(matchId);
   }
 
   attach(httpServer) {
@@ -81,6 +120,9 @@ class MatchWebSocketServer {
     this.rooms.set(matchId, clients);
 
     const unsubscribe = eventBus.subscribe(`match:${matchId}`, (event) => {
+      if (event && (event.type === 'ball' || event.type === 'match_state')) {
+        this.invalidateMatchStateCache(matchId);
+      }
       this.broadcastToRoom(matchId, event);
     });
     this.roomUnsubscribers.set(matchId, unsubscribe);
@@ -179,7 +221,7 @@ class MatchWebSocketServer {
 
     let matchState;
     try {
-      matchState = await matchService.getMatchState(matchId);
+      matchState = await this.getCachedMatchState(matchId);
     } catch (_err) {
       safeSend(ws, { type: 'error', code: 'MATCH_NOT_FOUND', message: `Match '${matchId}' not found.` });
       ws.close(1008, 'Match not found');
@@ -370,7 +412,16 @@ class MatchWebSocketServer {
     }
     this.roomUnsubscribers.clear();
     this.rooms.clear();
+    this.matchStateCache.clear();
+    this.inFlightMatchState.clear();
     if (this.wss) {
+      for (const client of this.wss.clients) {
+        try {
+          client.terminate();
+        } catch (_err) {
+          // ignore
+        }
+      }
       this.wss.close();
       this.wss = null;
     }
