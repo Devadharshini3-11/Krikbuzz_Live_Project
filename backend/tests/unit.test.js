@@ -230,6 +230,8 @@ describe('OpenRouter AI provider (mocked fetch — zero live API calls)', () => 
       assert.equal(calls.length, 1);
       assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
       assert.equal(calls[0].body.model, 'openrouter/free');
+      assert.equal(calls[0].body.max_tokens, geminiService.TOKEN_LIMITS.commentary);
+      assert.deepEqual(calls[0].body.reasoning, { effort: 'none', exclude: true });
       assert.equal(calls[0].auth, 'Bearer test-or-placeholder-key');
 
       // Immediate second boundary within min interval is throttled to fallback
@@ -239,6 +241,97 @@ describe('OpenRouter AI provider (mocked fetch — zero live API calls)', () => 
       });
       assert.equal(sixRes.source, 'fallback');
       assert.equal(calls.length, 1);
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('falls back safely on empty response, finish_reason truncation, and reasoning token exhaustion', async () => {
+    const sampleBall = {
+      seq: 10, innings: 1, over: 2, ball: 4, batter: 'K. Nair', bowler: 'H. Patel',
+      runs: 4, extras: 0, extraType: 'none', totalRuns: 4, isLegal: true, wicket: false, wicketType: null,
+    };
+
+    try {
+      // 1. Empty visible content (HTTP 200)
+      global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: 'stop', message: { content: '', reasoning: 'SECRET_THOUGHT' } }],
+          usage: { completion_tokens: 120, completion_tokens_details: { reasoning_tokens: 120 } },
+        }),
+      });
+      const emptyRes = await geminiService.generateBallCommentary(sampleBall);
+      assert.equal(emptyRes.source, 'fallback');
+      assert.match(emptyRes.commentary, /K\. Nair/);
+      assert.ok(!emptyRes.commentary.includes('SECRET_THOUGHT'));
+
+      // 2. Truncated response (finish_reason === 'length')
+      geminiService.resetAiRuntimeState();
+      global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: 'length', message: { content: 'What a gorgeous stroke — that raced away for a' } }],
+          usage: { completion_tokens: 300, completion_tokens_details: { reasoning_tokens: 288 } },
+        }),
+      });
+      const truncRes = await geminiService.generateBallCommentary(sampleBall);
+      assert.equal(truncRes.source, 'fallback');
+      assert.match(truncRes.commentary, /FOUR|Boundary/i);
+
+      // 3. Reasoning consumed almost entire completion budget (even with finish_reason: 'stop')
+      geminiService.resetAiRuntimeState();
+      global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: 'stop', message: { content: 'Four!', reasoning: 'HIDDEN_CHAIN' } }],
+          usage: { completion_tokens: 292, completion_tokens_details: { reasoning_tokens: 288 } },
+        }),
+      });
+      const exhaustedRes = await geminiService.generateBallCommentary(sampleBall);
+      assert.equal(exhaustedRes.source, 'fallback');
+      assert.ok(!exhaustedRes.commentary.includes('HIDDEN_CHAIN'));
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  it('falls back cleanly on invalid JSON for innings summary and chat moderation', async () => {
+    const stats = {
+      match: {
+        id: 'demo', matchCycle: 1, currentInnings: 1, lastSeq: 12,
+        innings: [{
+          inningsNumber: 1, battingTeam: 'India AI Strikers', bowlingTeam: 'Royal Challengers XI',
+          status: 'in_progress', totalRuns: 24, wickets: 1, overs: '2.0', runRate: 12,
+          fours: 2, sixes: 1, totalExtras: 1, targetRuns: null,
+        }],
+      },
+      allBatters: [{ name: 'A. Sharma', innings: 1, runs: 15, balls: 6, fours: 2, sixes: 1 }],
+      allBowlers: [{ name: 'M. Siraj', innings: 1, wickets: 1, runsConceded: 10, overs: '1.0', economy: 10 }],
+      overs: [],
+    };
+
+    try {
+      global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: 'stop', message: { content: '{not valid json...' } }],
+          usage: { completion_tokens: 40 },
+        }),
+      });
+
+      const summary = await geminiService.generateInningsSummary(stats, 1);
+      assert.equal(summary.source, 'fallback');
+      assert.equal(summary.highlights.length, 3);
+      assert.match(summary.highlights[0], /24\/1/);
+
+      const mod = await geminiService.moderateChatMessage('Nice bowling today!');
+      assert.equal(mod.allowed, true);
+      assert.equal(mod.source, 'local_fallback');
     } finally {
       restoreEnv();
     }

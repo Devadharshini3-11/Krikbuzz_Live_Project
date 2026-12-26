@@ -4,6 +4,14 @@ const config = require('../config/env');
 
 const INSUFFICIENT_DATA_MSG = "I don't have enough match data to answer that question.";
 
+// Generous output budgets so reasoning-capable models have room to emit complete responses
+const TOKEN_LIMITS = {
+  commentary: 350,
+  askMatch: 600,
+  inningsSummary: 750,
+  moderation: 200,
+};
+
 // Local safety patterns used both as a fast pre-filter and as fallback moderation
 const BLOCKED_PATTERNS = [
   /\b(fuck|fucking|fucker|shit|bullshit|bitch|asshole|bastard|dickhead|motherfucker|cunt|slut|whore)\b/i,
@@ -160,11 +168,17 @@ async function callOpenRouter(prompt, { systemInstruction = '', temperature = 0.
   }
 
   // Always use the exact configured model (never auto-switch to a paid model)
+  // Use OpenRouter's documented unified `reasoning` parameter to disable reasoning where supported
+  // and exclude any reasoning trace from responses.
   const body = {
     model: config.openrouter.model,
     messages,
     temperature,
     max_tokens: maxTokens,
+    reasoning: {
+      effort: 'none',
+      exclude: true,
+    },
   };
   if (jsonMode) {
     body.response_format = { type: 'json_object' };
@@ -189,14 +203,30 @@ async function callOpenRouter(prompt, { systemInstruction = '', temperature = 0.
     }
 
     const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content;
+    const choice = data?.choices?.[0];
+    const finishReason = choice?.finish_reason || null;
+    const usage = data?.usage || null;
+    const reasoningTokens = Number(usage?.completion_tokens_details?.reasoning_tokens || 0);
+    const completionTokens = Number(usage?.completion_tokens || 0);
+
+    // Extract ONLY visible assistant content — never read or expose reasoning fields
+    const content = choice?.message?.content;
     const text = Array.isArray(content)
       ? content.map((part) => (typeof part === 'string' ? part : part?.text || '')).join('').trim()
       : (typeof content === 'string' ? content.trim() : '');
 
+    if (finishReason === 'length') {
+      throw new Error('OpenRouter response truncated (finish_reason=length).');
+    }
+
     if (!text) {
       throw new Error('OpenRouter API returned an empty response.');
     }
+
+    if (reasoningTokens > 0 && completionTokens > 0 && (completionTokens - reasoningTokens) < 10) {
+      throw new Error('OpenRouter token budget exhausted by reasoning tokens.');
+    }
+
     return text;
   } catch (err) {
     if (err && err.name === 'AbortError') {
@@ -253,7 +283,11 @@ async function callGemini(prompt, { systemInstruction = '', temperature = 0.2, m
     }
 
     const data = await response.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const candidate = data?.candidates?.[0];
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Gemini response truncated (MAX_TOKENS).');
+    }
+    const text = candidate?.content?.parts?.[0]?.text;
     if (!text || typeof text !== 'string') {
       throw new Error('Gemini API returned an empty response.');
     }
@@ -421,13 +455,13 @@ async function generateBallCommentary(ball, scoreContext = null) {
         systemInstruction:
           'You are a concise live cricket commentator. Use ONLY the exact names, runs, extras, and wicket facts provided. Do NOT invent shots not implied, extra events, crowd stories, records, or player statistics. Output plain text only.',
         temperature: 0.4,
-        maxTokens: 80,
+        maxTokens: TOKEN_LIMITS.commentary,
       }
     );
 
     const clean = text.replace(/^["']|["']$/g, '').replace(/\s+/g, ' ').trim();
-    if (!clean) {
-      throw new Error('Empty commentary after cleanup.');
+    if (!clean || clean.length < 8) {
+      throw new Error('Incomplete commentary returned after cleanup.');
     }
 
     return {
@@ -591,7 +625,7 @@ async function answerMatchQuestion(question, groundedStats) {
         systemInstruction:
           `You are Krikbuzz Live's factual match assistant. Answer concisely using ONLY the verified database JSON provided. Never invent, extrapolate, or override any statistic, player, event, or external fact. If the provided JSON does not contain enough information to answer the question, respond with EXACTLY: "${INSUFFICIENT_DATA_MSG}"`,
         temperature: 0.1,
-        maxTokens: 200,
+        maxTokens: TOKEN_LIMITS.askMatch,
       }
     );
     return {
@@ -710,7 +744,7 @@ async function generateInningsSummary(groundedStats, inningsNumber = null) {
         systemInstruction:
           'You are a factual cricket analyst. Output ONLY valid JSON with a "highlights" array of exactly 3 short sentences. Use ONLY numbers, teams, and player names from the provided JSON. Never invent stats or events.',
         temperature: 0.2,
-        maxTokens: 220,
+        maxTokens: TOKEN_LIMITS.inningsSummary,
         jsonMode: true,
       }
     );
@@ -781,7 +815,7 @@ async function moderateChatMessage(text) {
         systemInstruction:
           'You are a strict content moderation classifier for a family-friendly sports fan chat. Output valid JSON only.',
         temperature: 0,
-        maxTokens: 100,
+        maxTokens: TOKEN_LIMITS.moderation,
         jsonMode: true,
       }
     );
@@ -812,6 +846,7 @@ async function moderateChatMessage(text) {
 
 module.exports = {
   INSUFFICIENT_DATA_MSG,
+  TOKEN_LIMITS,
   isOpenRouterConfigured,
   isGeminiConfigured,
   getActiveProvider,
