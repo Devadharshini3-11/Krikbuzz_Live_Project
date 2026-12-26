@@ -73,6 +73,7 @@ class BallSimulator {
     this.timers = new Map();
     this.pausedMatches = new Set();
     this.inFlight = new Set();
+    this.transitionInFlight = new Set();
     this.transitionTimers = new Map();
     this.stats = {
       ballsGenerated: 0,
@@ -147,72 +148,109 @@ class BallSimulator {
     };
   }
 
+  getTransitionDelayMs(status) {
+    if (status === 'innings_break') return config.simulator.inningsBreakMs;
+    if (status === 'completed') return config.simulator.matchResetMs;
+    return null;
+  }
+
   scheduleTransition(matchId, delayMs, fn) {
-    if (this.transitionTimers.has(matchId)) return;
+    if (this.transitionTimers.has(matchId) || this.transitionInFlight.has(matchId)) {
+      return false;
+    }
     const t = setTimeout(async () => {
-      this.transitionTimers.delete(matchId);
+      if (this.transitionTimers.get(matchId) !== t) return;
       try {
         await fn();
       } catch (err) {
         console.error(`[simulator] Transition error for match=${matchId}:`, err.message);
+      } finally {
+        if (this.transitionTimers.get(matchId) === t) {
+          this.transitionTimers.delete(matchId);
+        }
       }
     }, delayMs);
     if (typeof t.unref === 'function') t.unref();
     this.transitionTimers.set(matchId, t);
+    return true;
+  }
+
+  scheduleAutoTransition(matchId, status, { isRecovery = false } = {}) {
+    const delayMs = this.getTransitionDelayMs(status);
+    if (delayMs === null) return false;
+
+    const scheduled = this.scheduleTransition(matchId, delayMs, () => {
+      if (this.pausedMatches.has(matchId)) return undefined;
+      return this.advanceMatchState(matchId);
+    });
+
+    if (scheduled && isRecovery) {
+      console.log(`[simulator] Recovering '${matchId}' from '${status}' in ${delayMs}ms`);
+    }
+    return scheduled;
   }
 
   /**
    * Forces transition out of innings_break or completed status (used by timers or admin controls).
    */
   async advanceMatchState(matchId) {
-    const result = await db.withTransaction(async (conn) => {
-      const [matchRows] = await conn.execute(
-        'SELECT * FROM matches WHERE id = ? LIMIT 1 FOR UPDATE',
-        [matchId]
-      );
-      if (matchRows.length === 0) {
-        throw new Error(`Match '${matchId}' not found.`);
-      }
-      const match = matchRows[0];
-
-      if (match.status === 'innings_break') {
-        const nextInnings = 2;
-        await conn.execute(
-          'UPDATE matches SET status = ?, current_innings = ? WHERE id = ?',
-          ['live', nextInnings, matchId]
-        );
-        return { action: 'started_innings_2', cycle: match.match_cycle, innings: nextInnings };
-      }
-
-      if (match.status === 'completed') {
-        const nextCycle = Number(match.match_cycle) + 1;
-        await conn.execute(
-          `INSERT INTO innings (match_id, cycle_number, innings_number, batting_team, bowling_team, status, target_runs)
-           VALUES (?, ?, 1, ?, ?, 'in_progress', NULL)`,
-          [matchId, nextCycle, match.team_a, match.team_b]
-        );
-        await conn.execute(
-          `UPDATE matches
-           SET status = 'live', current_innings = 1, match_cycle = ?, result_summary = NULL
-           WHERE id = ?`,
-          [nextCycle, matchId]
-        );
-        return { action: 'new_match_cycle', cycle: nextCycle, innings: 1 };
-      }
-
+    if (this.transitionInFlight.has(matchId)) {
       return null;
-    });
-
-    if (result) {
-      const state = await matchService.getMatchState(matchId);
-      eventBus.publish(`match:${matchId}`, {
-        type: 'match_state',
-        matchId,
-        action: result.action,
-        match: state,
-      });
     }
-    return result;
+    this.transitionInFlight.add(matchId);
+
+    try {
+      const result = await db.withTransaction(async (conn) => {
+        const [matchRows] = await conn.execute(
+          'SELECT * FROM matches WHERE id = ? LIMIT 1 FOR UPDATE',
+          [matchId]
+        );
+        if (matchRows.length === 0) {
+          throw new Error(`Match '${matchId}' not found.`);
+        }
+        const match = matchRows[0];
+
+        if (match.status === 'innings_break') {
+          const nextInnings = 2;
+          await conn.execute(
+            'UPDATE matches SET status = ?, current_innings = ? WHERE id = ?',
+            ['live', nextInnings, matchId]
+          );
+          return { action: 'started_innings_2', cycle: match.match_cycle, innings: nextInnings };
+        }
+
+        if (match.status === 'completed') {
+          const nextCycle = Number(match.match_cycle) + 1;
+          await conn.execute(
+            `INSERT INTO innings (match_id, cycle_number, innings_number, batting_team, bowling_team, status, target_runs)
+             VALUES (?, ?, 1, ?, ?, 'in_progress', NULL)`,
+            [matchId, nextCycle, match.team_a, match.team_b]
+          );
+          await conn.execute(
+            `UPDATE matches
+             SET status = 'live', current_innings = 1, match_cycle = ?, result_summary = NULL
+             WHERE id = ?`,
+            [nextCycle, matchId]
+          );
+          return { action: 'new_match_cycle', cycle: nextCycle, innings: 1 };
+        }
+
+        return null;
+      });
+
+      if (result) {
+        const state = await matchService.getMatchState(matchId);
+        eventBus.publish(`match:${matchId}`, {
+          type: 'match_state',
+          matchId,
+          action: result.action,
+          match: state,
+        });
+      }
+      return result;
+    } finally {
+      this.transitionInFlight.delete(matchId);
+    }
   }
 
   /**
@@ -426,6 +464,15 @@ class BallSimulator {
           await this.advanceMatchState(matchId);
           return this.step(matchId, { forceAdvanceIfPaused: false, forcedOutcome });
         }
+
+        // Self-heal missing transition timers (e.g. after restart or transient transition failure)
+        if (
+          !this.pausedMatches.has(matchId) &&
+          this.timers.has(matchId) &&
+          (outcomeData.skippedStatus === 'innings_break' || outcomeData.skippedStatus === 'completed')
+        ) {
+          this.scheduleAutoTransition(matchId, outcomeData.skippedStatus, { isRecovery: true });
+        }
         return null;
       }
 
@@ -469,20 +516,24 @@ class BallSimulator {
       // 3. Fire-and-forget AI commentary generation (updates DB + broadcasts commentary event)
       this.attachCommentaryAsync(outcomeData.ballEvent, scoreSnapshot);
 
-      // 4. Broadcast match state transition & schedule automatic continuation (runs forever)
+      // 4. Schedule automatic continuation BEFORE non-critical DB read / WebSocket broadcast
       if (outcomeData.transition) {
-        const state = await matchService.getMatchState(matchId);
-        eventBus.publish(`match:${matchId}`, {
-          type: 'match_state',
-          matchId,
-          action: outcomeData.transition.type,
-          match: state,
-        });
+        this.scheduleAutoTransition(matchId, outcomeData.transition.type);
 
-        const delayMs = outcomeData.transition.type === 'innings_break'
-          ? config.simulator.inningsBreakMs
-          : config.simulator.matchResetMs;
-        this.scheduleTransition(matchId, delayMs, () => this.advanceMatchState(matchId));
+        try {
+          const state = await matchService.getMatchState(matchId);
+          eventBus.publish(`match:${matchId}`, {
+            type: 'match_state',
+            matchId,
+            action: outcomeData.transition.type,
+            match: state,
+          });
+        } catch (err) {
+          console.error(
+            `[simulator] Failed broadcasting transition '${outcomeData.transition.type}' for match=${matchId}:`,
+            err.message
+          );
+        }
       }
 
       return wsPayload;
